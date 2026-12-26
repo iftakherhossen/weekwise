@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from "react-native";
+import { dayShort, useLanguage } from "../i18n/strings";
 import type { Task } from "../types";
 
 const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -10,6 +11,7 @@ interface BarChartProps {
 }
 
 export default function BarChart({ tasks, selectedDay, onSelectDay }: BarChartProps) {
+  const lang = useLanguage();
   const counts = days.map(
     (day) => tasks.filter((t) => t.done && t.completedDay === day).length
   );
@@ -35,7 +37,7 @@ export default function BarChart({ tasks, selectedDay, onSelectDay }: BarChartPr
                   : "bg-[#8FAE7A] dark:bg-[#3A5A40]"
               }`}
             />
-            <Text className="text-xs text-gray-500 dark:text-[#8FAE7A] mt-1">{day}</Text>
+            <Text className="text-xs text-gray-500 dark:text-[#8FAE7A] mt-1">{dayShort(day, lang)}</Text>
           </Pressable>
         );
       })}

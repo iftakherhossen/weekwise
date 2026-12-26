@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Task } from "../types";
 
-const TASKS_KEY = "weekwise.tasks.v1";
+export const TASKS_KEY = "weekwise.tasks.v1";
 
 export async function loadTasks(): Promise<Task[] | null> {
   try {

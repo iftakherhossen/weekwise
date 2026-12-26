@@ -6,6 +6,7 @@ import { useColorScheme } from 'nativewind';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
+import { loadLanguage } from '@/i18n/strings';
 import { loadTheme } from '@/storage/settings';
 
 SplashScreen.preventAutoHideAsync();
@@ -13,11 +14,11 @@ SplashScreen.preventAutoHideAsync();
 export default function TabLayout() {
   const { colorScheme, setColorScheme } = useColorScheme();
 
-  // Restore the saved theme (light/dark) when the app starts.
+  // Restore the saved theme (light/dark) and language when the app starts.
   useEffect(() => {
     (async () => {
-      const saved = await loadTheme();
-      if (saved) setColorScheme(saved);
+      const [savedTheme] = await Promise.all([loadTheme(), loadLanguage()]);
+      if (savedTheme) setColorScheme(savedTheme);
     })();
   }, []);
 

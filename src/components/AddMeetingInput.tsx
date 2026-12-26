@@ -1,15 +1,22 @@
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { useColorScheme } from "nativewind";
+import { dayShort, t, useLanguage } from "../i18n/strings";
 import type { TaskList } from "../types";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 interface AddMeetingInputProps {
   onAdd: (title: string, list: TaskList, day?: string, time?: string) => void;
+  list?: TaskList;
+  placeholder?: string;
 }
 
-export default function AddMeetingInput({ onAdd }: AddMeetingInputProps) {
+export default function AddMeetingInput({
+  onAdd,
+  list = "meeting",
+  placeholder = "Add a meeting...",
+}: AddMeetingInputProps) {
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
   const [time, setTime] = useState("");
@@ -20,11 +27,12 @@ export default function AddMeetingInput({ onAdd }: AddMeetingInputProps) {
     return days[new Date().getDay()];
   });
   const { colorScheme } = useColorScheme();
+  const lang = useLanguage();
 
   const submit = () => {
     const title = text.trim();
     if (!title) return;
-    onAdd(title, "meeting", day, time.trim() || undefined);
+    onAdd(title, list, day, time.trim() || undefined);
     setText("");
     setTime("");
   };
@@ -44,7 +52,7 @@ export default function AddMeetingInput({ onAdd }: AddMeetingInputProps) {
           onSubmitEditing={submit}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          placeholder="Add a meeting..."
+          placeholder={placeholder}
           placeholderTextColor={colorScheme === "dark" ? "#8FAE7A" : "#3A5A40"}
           className="flex-1 text-base py-2 text-[#2B2D42] dark:text-[#EDEDE9]"
         />
@@ -52,7 +60,7 @@ export default function AddMeetingInput({ onAdd }: AddMeetingInputProps) {
           onPress={submit}
           className="bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full px-4 py-2 ml-2"
         >
-          <Text className="text-white dark:text-[#2B2D42] font-semibold">Add</Text>
+          <Text className="text-white dark:text-[#2B2D42] font-semibold">{t(lang, "add")}</Text>
         </Pressable>
       </View>
       <View className="flex-row gap-2 mt-2">
@@ -61,7 +69,7 @@ export default function AddMeetingInput({ onAdd }: AddMeetingInputProps) {
             onPress={() => setDayMenuOpen((o) => !o)}
             className="flex-row items-center bg-white dark:bg-[#0F3D2E] border border-[#8FAE7A] dark:border-[#3A5A40] rounded-2xl px-4 h-12"
           >
-            <Text className="flex-1 text-base text-[#2B2D42] dark:text-[#EDEDE9]">{day}</Text>
+            <Text className="flex-1 text-base text-[#2B2D42] dark:text-[#EDEDE9]">{dayShort(day, lang)}</Text>
             <Text className="text-[#0F3D2E] dark:text-[#8FAE7A] text-base">{dayMenuOpen ? "▲" : "▼"}</Text>
           </Pressable>
           {dayMenuOpen ? (
@@ -84,7 +92,7 @@ export default function AddMeetingInput({ onAdd }: AddMeetingInputProps) {
                         : "text-[#2B2D42] dark:text-[#EDEDE9]"
                     }`}
                   >
-                    {d}
+                    {dayShort(d, lang)}
                   </Text>
                 </Pressable>
               ))}
