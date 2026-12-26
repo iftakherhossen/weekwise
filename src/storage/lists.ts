@@ -19,10 +19,12 @@ export async function loadLists(): Promise<ListDef[] | null> {
   }
 }
 
-export async function saveLists(lists: ListDef[]): Promise<void> {
+export async function saveLists(lists: ListDef[]): Promise<boolean> {
   try {
     await AsyncStorage.setItem(LISTS_KEY, JSON.stringify(lists));
+    return true;
   } catch {
-    // Ignore — the lists just won't persist.
+    // A failed save is reported to the caller so it can show an error.
+    return false;
   }
 }

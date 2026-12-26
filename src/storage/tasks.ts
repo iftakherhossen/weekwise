@@ -12,10 +12,12 @@ export async function loadTasks(): Promise<Task[] | null> {
   }
 }
 
-export async function saveTasks(tasks: Task[]): Promise<void> {
+export async function saveTasks(tasks: Task[]): Promise<boolean> {
   try {
     await AsyncStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+    return true;
   } catch {
-    // Ignore save errors for now — tasks just won't persist.
+    // A failed save is reported to the caller so it can show an error.
+    return false;
   }
 }

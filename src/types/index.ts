@@ -10,8 +10,13 @@ export interface ListDef {
 
 export interface Rule {
   id: string;
+  title?: string;
   text: string;
-  cycle: "weekly" | "2" | "4" | "5";
+  items?: string[];
+  cycle: "weekly" | "2" | "4" | "5" | "custom-weeks" | "custom-dates";
+  cycleWeeks?: number;
+  startDate?: string;
+  endDate?: string;
   reward: string;
   paused: boolean;
 }
@@ -22,9 +27,15 @@ export interface Task {
   list: TaskList;
   done: boolean;
   completedDay: string | null;
+  // ISO date (yyyy-mm-dd) of the first day of the week this task belongs
+  // to. Tasks saved before this field existed have no week and are treated
+  // as belonging to the current week.
+  week?: string;
   deadline?: string;
   note?: string;
   day?: string;
   time?: string;
+  priority?: number;
+  remindTime?: string;
   createdAt: string;
 }

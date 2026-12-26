@@ -8,7 +8,8 @@ const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 // The current week's date range, e.g. "21 Dec 2026 – 27 Dec 2026".
 export function weekRangeText(startDay: StartDay, lang: Language): string {
   const now = new Date();
-  const offset = startDay === "sun" ? now.getDay() : (now.getDay() + 6) % 7;
+  const offset =
+    startDay === "sun" ? now.getDay() : startDay === "sat" ? (now.getDay() + 1) % 7 : (now.getDay() + 6) % 7;
   const start = new Date(now);
   start.setDate(now.getDate() - offset);
   const end = new Date(start);
@@ -68,18 +69,18 @@ export function buildWeekHtml(args: {
     })
     .join("");
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-    body { font-family: -apple-system, Helvetica, Arial, sans-serif; color: #2B2D42; margin: 40px; }
-    h1 { color: #0F3D2E; margin-bottom: 4px; }
-    .range { color: #3A5A40; margin-bottom: 8px; }
-    h2 { color: #0F3D2E; border-bottom: 2px solid #8FAE7A; padding-bottom: 4px; margin-top: 24px; }
+    body { font-family: -apple-system, Helvetica, Arial, sans-serif; color: #1B2A1D; margin: 40px; }
+    h1 { color: #386641; margin-bottom: 4px; }
+    .range { color: #6A994E; margin-bottom: 8px; }
+    h2 { color: #386641; border-bottom: 2px solid #A7C957; padding-bottom: 4px; margin-top: 24px; }
     ul { list-style: none; padding: 0; }
-    li { padding: 6px 0; border-bottom: 1px solid #EDEDE9; }
-    li.done { color: #3A5A40; }
-    .when { color: #3A5A40; font-size: 0.9em; }
-    .note { color: #3A5A40; font-size: 0.9em; margin-left: 20px; }
-    .empty { color: #8FAE7A; }
-    .note-line { font-style: italic; color: #3A5A40; margin-bottom: 8px; }
-    .footer { margin-top: 32px; color: #8FAE7A; font-size: 0.85em; }
+    li { padding: 6px 0; border-bottom: 1px solid #F2E8CF; }
+    li.done { color: #6A994E; }
+    .when { color: #6A994E; font-size: 0.9em; }
+    .note { color: #6A994E; font-size: 0.9em; margin-left: 20px; }
+    .empty { color: #A7C957; }
+    .note-line { font-style: italic; color: #6A994E; margin-bottom: 8px; }
+    .footer { margin-top: 32px; color: #A7C957; font-size: 0.85em; }
   </style></head><body>
     <h1>Weekwise</h1>
     <div class="range">${escapeHtml(weekRange)} — ${summary.done} of ${summary.total} done</div>

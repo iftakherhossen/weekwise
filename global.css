@@ -1,3 +1,14 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* App font — Nunito (Regular). Loaded in src/app/_layout.tsx via
+   @expo-google-fonts/nunito. This base rule puts Nunito on every text
+   element (Text / TextInput) in the app, since React Native has no
+   global default-font setting. fontWeight (font-bold / font-semibold)
+   still applies on top of it. */
+@layer base {
+  * {
+    font-family: 'Nunito_400Regular';
+  }
+}

@@ -6,7 +6,8 @@ export const PROFILE_KEY = "weekwise.profile.v1";
 
 export type ThemeChoice = "light" | "dark";
 export type Language = "en" | "bn" | "fi";
-export type StartDay = "mon" | "sun";
+export type StartDay = "mon" | "sun" | "sat";
+export type WeekendOption = "sat-sun" | "fri-sat" | "fri" | "custom";
 export type NotifType = "random" | "priority";
 
 export interface ProfileSettings {
@@ -14,10 +15,14 @@ export interface ProfileSettings {
   nickname: string;
   birthday: string;
   startDay: StartDay;
+  weekend: WeekendOption;
+  // Days of the custom weekend, as JS getDay() numbers (0 = Sunday ..
+  // 6 = Saturday). Only used when weekend is "custom".
+  weekendCustomDays?: number[];
   notifCount: number;
   notifType: NotifType;
   meetingReminders: boolean;
-  meetingMinutesBefore: 5 | 10;
+  meetingMinutesBefore: number;
   backupGoogle: boolean;
   backupIcloud: boolean;
 }
@@ -27,6 +32,8 @@ export const DEFAULT_PROFILE: ProfileSettings = {
   nickname: "",
   birthday: "",
   startDay: "mon",
+  weekend: "sat-sun",
+  weekendCustomDays: [6, 0],
   notifCount: 2,
   notifType: "random",
   meetingReminders: true,
@@ -78,10 +85,12 @@ export async function loadProfile(): Promise<ProfileSettings | null> {
   }
 }
 
-export async function saveProfile(profile: ProfileSettings): Promise<void> {
+export async function saveProfile(profile: ProfileSettings): Promise<boolean> {
   try {
     await AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    return true;
   } catch {
-    // Ignore — the profile just won't persist.
+    // A failed save is reported to the caller so it can show an error.
+    return false;
   }
 }

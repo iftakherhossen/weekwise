@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Animated, Pressable, SectionList, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useColorScheme } from "nativewind";
-import AddMeetingInput from "../components/AddMeetingInput";
-import AddTaskInput from "../components/AddTaskInput";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BarChart from "../components/BarChart";
+import BottomSheetModal from "../components/BottomSheetModal";
 import QuickAddTask from "../components/QuickAddTask";
 import TaskRow from "../components/TaskRow";
-import { dayShort, listDisplayName, localeFor, t, useLanguage } from "../i18n/strings";
+import { AnimatedChevron, AppIcon, PopIcon, PressIcon, usePressScale } from "../components/AnimatedGlyph";
+import { useToast } from "../components/Toast";
+import { dayShort, getLanguage, listDisplayName, localeFor, t, useLanguage } from "../i18n/strings";
 import { DEFAULT_LISTS, loadLists } from "../storage/lists";
-import { DEFAULT_PROFILE, loadProfile, type Language, type StartDay } from "../storage/settings";
+import { DEFAULT_PROFILE, loadProfile, type Language, type StartDay, type WeekendOption } from "../storage/settings";
 import { loadTasks, saveTasks } from "../storage/tasks";
-import { rolloverTasksIfNeeded } from "../storage/weekHistory";
+import { loadWeekArchive, weekEndISO, type ArchivedWeek } from "../storage/weekArchive";
+import { isoWeekNumber, rolloverTasksIfNeeded, taskWeek, weekStartISO } from "../storage/weekHistory";
 import { rescheduleReminders } from "../utils/notifications";
+import { formatWeekRange } from "../utils/weekPdf";
 import type { ListDef, Task, TaskList } from "../types";
 
 const initialTasks: Task[] = [
@@ -31,7 +35,8 @@ const todayDay = () => {
 
 const weekDates = (lang: Language, startDay: StartDay) => {
   const now = new Date();
-  const offset = startDay === "sun" ? now.getDay() : (now.getDay() + 6) % 7;
+  const offset =
+    startDay === "sun" ? now.getDay() : startDay === "sat" ? (now.getDay() + 1) % 7 : (now.getDay() + 6) % 7;
   const start = new Date(now);
   start.setDate(now.getDate() - offset);
   const end = new Date(start);
@@ -41,39 +46,134 @@ const weekDates = (lang: Language, startDay: StartDay) => {
   return `${fmt(start)} – ${fmt(end)}`;
 };
 
+// A dropdown select, same pattern as the type selector in QuickAddTask:
+// a button showing "Label: value" and a menu that opens below it.
+function SearchDropdown({
+  label,
+  valueLabel,
+  open,
+  onToggle,
+  options,
+  selectedId,
+  onSelect,
+}: {
+  label: string;
+  valueLabel: string;
+  open: boolean;
+  onToggle: () => void;
+  options: { id: string; label: string }[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <View className="relative flex-1">
+      <Pressable
+        onPress={onToggle}
+        className="flex-row items-center bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl px-4 h-12"
+      >
+        <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2E8CF]" numberOfLines={1}>
+          {label}: {valueLabel}
+        </Text>
+        <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A7C957" />
+      </Pressable>
+      {open ? (
+        <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl mt-2 overflow-hidden">
+          {options.map((option, i) => {
+            const isSelected = option.id === selectedId;
+            return (
+              <Pressable
+                key={option.id}
+                onPress={() => onSelect(option.id)}
+                className={`flex-row items-center px-4 py-3 ${
+                  i < options.length - 1 ? "border-b border-gray-100 dark:border-[#6A994E]" : ""
+                }`}
+              >
+                <View
+                  className={`w-6 h-6 rounded-full border-2 mr-3 items-center justify-center ${
+                    isSelected
+                      ? "bg-[#386641] border-[#386641] dark:bg-[#A7C957] dark:border-[#A7C957]"
+                      : "border-[#A7C957]"
+                  }`}
+                >
+                  {isSelected ? (
+                    <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#1B2A1D" />
+                  ) : null}
+                </View>
+                <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{option.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export default function HomeScreen() {
   const [tasks, setTasks] = useState<Task[]>(initialTasks);
   const [loaded, setLoaded] = useState(false);
   const [lists, setLists] = useState<ListDef[]>(DEFAULT_LISTS);
   const [startDay, setStartDay] = useState<StartDay>("mon");
+  const [weekend, setWeekend] = useState<WeekendOption>("sat-sun");
+  const [weekendCustomDays, setWeekendCustomDays] = useState<number[]>([6, 0]);
+  const [archive, setArchive] = useState<ArchivedWeek[]>([]);
+  // The week being viewed (ISO week start), or null for the current week.
+  const [viewWeekStart, setViewWeekStart] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
+  const [greetName, setGreetName] = useState("");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<"add" | "search">("add");
+  const [searchGroup, setSearchGroup] = useState<string | null>(null);
+  const [searchDone, setSearchDone] = useState<"all" | "done" | "todo">("all");
+  const [searchSort, setSearchSort] = useState<"newest" | "oldest" | "az">("newest");
+  const [searchMenu, setSearchMenu] = useState<"group" | "done" | "sort" | null>(null);
   const { colorScheme } = useColorScheme();
+  const insets = useSafeAreaInsets();
   const lang = useLanguage();
   const router = useRouter();
+  const { showToast } = useToast();
+  // Press-scale for the Add/Search grid buttons, so the icon inside each
+  // button shrinks while it is pressed.
+  const addPress = usePressScale();
+  const searchPress = usePressScale();
 
   const refresh = useCallback(async () => {
-    const [savedTasks, savedLists, savedProfile] = await Promise.all([
+    const [savedTasks, savedLists, savedProfile, savedArchive] = await Promise.all([
       loadTasks(),
       loadLists(),
       loadProfile(),
+      loadWeekArchive(),
     ]);
     const start = savedProfile?.startDay ?? "mon";
-    // New week? Archive the old week and start fresh. Otherwise keep tasks.
+    const thisStart = weekStartISO(new Date(), start);
+    // New week? Archive the old week and copy its incomplete tasks over.
+    // Otherwise keep tasks.
     const rolled = await rolloverTasksIfNeeded(savedTasks ?? [], start);
-    setTasks(rolled.tasks);
+    // Tasks saved before the week field existed belong to the current week.
+    const migrated = rolled.tasks.map((t) => (t.week ? t : { ...t, week: thisStart }));
+    setTasks(migrated);
+    setArchive(savedArchive ?? []);
+    // A rollover moves the view back to the new current week.
+    if (rolled.rolledOver) setViewWeekStart(null);
     if (savedLists) setLists(savedLists);
     if (savedProfile) setStartDay(savedProfile.startDay);
-    return { tasks: rolled.tasks, profile: savedProfile ?? DEFAULT_PROFILE };
+    setWeekend(savedProfile?.weekend ?? "sat-sun");
+    setWeekendCustomDays(savedProfile?.weekendCustomDays ?? [6, 0]);
+    const prof = savedProfile ?? DEFAULT_PROFILE;
+    setGreetName(prof.nickname.trim() || prof.fullName.trim() || "");
+    // Reminders only ever cover the current week's tasks.
+    const currentWeekTasks = migrated.filter((t) => taskWeek(t, thisStart) === thisStart);
+    return { tasks: migrated, currentWeekTasks, profile: savedProfile ?? DEFAULT_PROFILE };
   }, []);
 
   // Load saved tasks and lists once when the screen first opens.
   useEffect(() => {
     (async () => {
-      const { tasks: loadedTasks, profile } = await refresh();
+      const { currentWeekTasks, profile } = await refresh();
       setLoaded(true);
-      await rescheduleReminders(loadedTasks, profile, lang);
+      await rescheduleReminders(currentWeekTasks, profile, lang);
     })();
   }, [refresh, lang]);
 
@@ -82,18 +182,25 @@ export default function HomeScreen() {
   // The reminders are re-scheduled from the fresh tasks each time.
   useFocusEffect(
     useCallback(() => {
-      refresh().then(({ tasks: loadedTasks, profile }) =>
-        rescheduleReminders(loadedTasks, profile, lang)
+      refresh().then(({ currentWeekTasks, profile }) =>
+        rescheduleReminders(currentWeekTasks, profile, lang)
       );
     }, [refresh, lang])
   );
 
   // Save tasks on the phone every time they change (after the first load).
+  // A failed save is reported with an error toast.
   useEffect(() => {
-    if (loaded) saveTasks(tasks);
+    if (loaded) {
+      saveTasks(tasks).then((ok) => {
+        if (!ok) showToast(t(getLanguage(), "saveFailed"), "error");
+      });
+    }
   }, [tasks, loaded]);
 
-  const toggleTask = (id: string) => {
+  // Stable handler refs, so the memoized TaskRow only re-renders when
+  // its own task changes.
+  const toggleTask = useCallback((id: string) => {
     setTasks((prev) =>
       prev.map((t) => {
         if (t.id !== id) return t;
@@ -101,133 +208,411 @@ export default function HomeScreen() {
         return { ...t, done, completedDay: done ? todayDay() : null };
       })
     );
-  };
+  }, []);
 
-  const deleteTask = (id: string) => {
+  const deleteTask = useCallback((id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
-  const addTask = (title: string, list: TaskList, day?: string, time?: string) => {
+  // Opening a task to edit it asks first: "Do you want to continue?"
+  // Continue opens the detail page; Cancel stays here.
+  const openTask = useCallback(
+    (id: string) => {
+      Alert.alert(t(lang, "editWarning"), undefined, [
+        { text: t(lang, "cancel"), style: "cancel" },
+        { text: t(lang, "continue"), onPress: () => router.push(`/task/${id}`) },
+      ]);
+    },
+    [lang, router]
+  );
+
+  const addTask = (title: string, list: TaskList, day?: string, time?: string, priority?: number, remindTime?: string, week?: string) => {
     const newTask: Task = {
       id: Date.now().toString(),
       title,
       list,
       done: false,
       completedDay: null,
+      week: week ?? weekStartISO(new Date(), startDay),
       day,
       time,
+      priority,
+      remindTime,
       createdAt: new Date().toISOString().split("T")[0],
     };
     setTasks((prev) => [...prev, newTask]);
   };
 
+  const closeModal = () => {
+    setModalOpen(false);
+    // Search lives only in the sheet — reset it so reopening starts fresh
+    // and the front page is never affected.
+    setSearchQuery("");
+    setSearchGroup(null);
+    setSearchDone("all");
+    setSearchSort("newest");
+    setSearchMenu(null);
+  };
+
+  const addTaskAndClose = (title: string, list: TaskList, day?: string, time?: string, priority?: number, remindTime?: string, week?: string) => {
+    addTask(title, list, day, time, priority, remindTime, week);
+    closeModal();
+    showToast(t(lang, "taskAdded"), "success");
+  };
+
+  const greetingWord = () => {
+    const hour = new Date().getHours();
+    if (hour >= 5 && hour < 12) return t(lang, "goodMorning");
+    if (hour >= 12 && hour < 17) return t(lang, "goodAfternoon");
+    if (hour >= 17 && hour < 21) return t(lang, "goodEvening");
+    return t(lang, "goodNight");
+  };
+
+  const greeting = greetName
+    ? t(lang, "greetingName").replace("{greeting}", greetingWord()).replace("{name}", greetName)
+    : t(lang, "greetingOnly").replace("{greeting}", greetingWord());
+
   const visibleLists = lists.filter((l) => l.visible);
-  const pageTasks = tasks.filter((t) => visibleLists.some((l) => l.id === t.list));
+
+  // Week navigation: the weeks we know about — archived past weeks, the
+  // current week, and any future weeks that have tasks saved under them.
+  const currentWeekStart = weekStartISO(new Date(), startDay);
+  const knownWeeks = Array.from(
+    new Set([
+      ...archive.map((w) => w.weekStart),
+      currentWeekStart,
+      ...tasks.map((t) => taskWeek(t, currentWeekStart)),
+    ])
+  ).sort();
+  const viewStart = viewWeekStart && knownWeeks.includes(viewWeekStart) ? viewWeekStart : currentWeekStart;
+  const viewIndex = knownWeeks.indexOf(viewStart);
+  const isCurrentWeek = viewStart === currentWeekStart;
+  const archivedWeek = archive.find((w) => w.weekStart === viewStart);
+  // Past weeks are a record (view-only); the current and future weeks are
+  // fully editable. Tasks without a week field belong to the current week.
+  const viewTasks = archivedWeek
+    ? archivedWeek.tasks
+    : tasks.filter((t) => taskWeek(t, currentWeekStart) === viewStart);
+  const isReadOnly = Boolean(archivedWeek);
+
+  const goToWeek = (index: number) => {
+    const target = knownWeeks[index];
+    if (!target) return;
+    setSelectedDay(null);
+    setViewWeekStart(target === currentWeekStart ? null : target);
+  };
+
+  const pageTasks = viewTasks.filter((t) => visibleLists.some((l) => l.id === t.list));
 
   const doneCount = pageTasks.filter((t) => t.done).length;
   const totalCount = pageTasks.length;
   const progress = totalCount === 0 ? 0 : doneCount / totalCount;
 
   const query = searchQuery.trim().toLowerCase();
+  // The front page only honours the chart's day filter — search lives
+  // entirely inside the search sheet and never touches this list.
   const visibleTasks = pageTasks.filter((t) => {
-    const matchesDay = !selectedDay || (t.done && t.completedDay === selectedDay);
-    const matchesSearch = !query || t.title.toLowerCase().includes(query);
-    return matchesDay && matchesSearch;
+    return !selectedDay || (t.done && t.completedDay === selectedDay);
   });
 
-  const titlesFor = (list: TaskList) =>
-    tasks.filter((t) => t.list === list).map((t) => t.title);
+  // One section per visible list, for the virtualized SectionList below
+  // (only visible rows are rendered, which is the memory win for long
+  // lists). With a day filter active, a list with no completed tasks
+  // that day is skipped entirely — no heading, no "No tasks yet" line.
+  const sections = visibleLists
+    .map((list) => {
+      const listTasks = visibleTasks.filter((t) => t.list === list.id);
+      const totalInList = viewTasks.filter((x) => x.list === list.id).length;
+      return { list, data: listTasks, totalInList };
+    })
+    .filter((s) => !(selectedDay && s.data.length === 0));
+
+  // Search results (sheet only): a flat list, live as you type, matching
+  // the title and respecting the group and done filters, then sorted. An
+  // empty query shows the hint text instead of results.
+  const searchResults = query
+    ? pageTasks
+        .filter((t) => {
+          const matchesTitle = t.title.toLowerCase().includes(query);
+          const matchesGroup = !searchGroup || t.list === searchGroup;
+          const matchesDone =
+            searchDone === "all" || (searchDone === "done" ? t.done : !t.done);
+          return matchesTitle && matchesGroup && matchesDone;
+        })
+        .sort((a, b) => {
+          if (searchSort === "az")
+            return a.title.localeCompare(b.title, localeFor(lang), { sensitivity: "base" });
+          // Tasks are appended, so a later position in the array is newer.
+          const ai = tasks.indexOf(a);
+          const bi = tasks.indexOf(b);
+          return searchSort === "newest" ? bi - ai : ai - bi;
+        })
+    : [];
+
+  const searchGroupList = searchGroup ? lists.find((l) => l.id === searchGroup) : undefined;
+  const searchGroupLabel = searchGroupList ? listDisplayName(searchGroupList, lang) : t(lang, "all");
+  const searchDoneLabel =
+    searchDone === "all" ? t(lang, "all") : searchDone === "done" ? t(lang, "done") : t(lang, "toDo");
+  const searchSortLabel =
+    searchSort === "newest"
+      ? t(lang, "newestFirst")
+      : searchSort === "oldest"
+        ? t(lang, "oldestFirst")
+        : t(lang, "alphabetical");
 
   return (
-    <ScrollView
-      className="flex-1 bg-[#EDEDE9] dark:bg-[#2B2D42] px-4 pt-12"
-      contentContainerStyle={{ paddingBottom: 100 }}
+    <View
+      className="flex-1 bg-[#F2E8CF] dark:bg-[#1B2A1D]"
+      style={{ paddingTop: Math.max(48, insets.top + 12) }}
     >
-      <Text className="text-2xl font-bold text-[#2B2D42] dark:text-[#EDEDE9]">{t(lang, "thisWeek")}</Text>
-      <Text className="text-gray-500 dark:text-[#8FAE7A] mb-4">{weekDates(lang, startDay)}</Text>
+      <SectionList
+        sections={sections}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <TaskRow
+            task={item}
+            onToggle={toggleTask}
+            onDelete={deleteTask}
+            onOpen={openTask}
+            readOnly={isReadOnly}
+          />
+        )}
+        renderSectionHeader={({ section }) => (
+          <View>
+            <Text className="text-lg font-semibold mt-4 mb-2 text-[#1B2A1D] dark:text-[#F2E8CF]">
+              {listDisplayName(section.list, lang)}
+            </Text>
+            {section.totalInList === 0 ? (
+              <Text className="text-sm text-gray-500 dark:text-[#A7C957] mb-2">{t(lang, "emptyList")}</Text>
+            ) : null}
+          </View>
+        )}
+        ListHeaderComponent={
+          <>
+      <Text className="text-3xl font-bold mt-5 mb-2.5 text-[#1B2A1D] dark:text-[#F2E8CF]">{greeting}</Text>
+      {/* Week header — title + date on the left, week-nav arrows at the
+          right-center. Current week shows "This week" with a "Week N" pill
+          badge; other weeks just show "Week N". */}
+      <View className="flex-row items-center justify-between mb-4">
+        <View className="flex-1">
+          <View className="flex-row items-center gap-2">
+            <Text className="text-2xl font-bold text-[#1B2A1D] dark:text-[#F2E8CF]">
+              {isCurrentWeek
+                ? t(lang, "thisWeek")
+                : t(lang, "weekNumber").replace("{n}", String(isoWeekNumber(viewStart)))}
+            </Text>
+            {isCurrentWeek ? (
+              <View className="rounded-full bg-[#A7C957] dark:bg-[#6A994E] px-2.5 py-1">
+                <Text className="text-xs font-semibold text-[#1B2A1D] dark:text-[#F2E8CF]">
+                  {t(lang, "weekNumber").replace("{n}", String(isoWeekNumber(viewStart)))}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text className="text-gray-500 dark:text-[#A7C957]">
+            {isCurrentWeek
+              ? weekDates(lang, startDay)
+              : formatWeekRange(viewStart, weekEndISO(viewStart), lang)}
+          </Text>
+        </View>
+        <View className="flex-row items-center gap-2">
+          <PressIcon
+            name="chevronLeft"
+            onPress={() => goToWeek(viewIndex - 1)}
+            disabled={viewIndex <= 0}
+            size={18}
+            color="#1B2A1D"
+            darkColor="#F2E8CF"
+            pressableClassName={`w-10 h-10 rounded-full border border-[#A7C957] dark:border-[#6A994E] items-center justify-center bg-white dark:bg-[#386641] ${viewIndex <= 0 ? "opacity-40" : ""}`}
+          />
+          <PressIcon
+            name="chevronRight"
+            onPress={() => goToWeek(viewIndex + 1)}
+            disabled={viewIndex < 0 || viewIndex >= knownWeeks.length - 1}
+            size={18}
+            color="#1B2A1D"
+            darkColor="#F2E8CF"
+            pressableClassName={`w-10 h-10 rounded-full border border-[#A7C957] dark:border-[#6A994E] items-center justify-center bg-white dark:bg-[#386641] ${viewIndex < 0 || viewIndex >= knownWeeks.length - 1 ? "opacity-40" : ""}`}
+          />
+        </View>
+      </View>
+      {isReadOnly ? (
+        <Text className="text-sm text-gray-500 dark:text-[#A7C957] mb-2">{t(lang, "viewOnly")}</Text>
+      ) : null}
 
-      <Text className="text-[#2B2D42] dark:text-[#EDEDE9] mb-1">
-        {t(lang, "ofDone").replace("{done}", String(doneCount)).replace("{total}", String(totalCount))}
-      </Text>
-      <View className="h-2 bg-[#8FAE7A] dark:bg-[#3A5A40] rounded-full mb-4 overflow-hidden">
+      <View className="flex-row items-center justify-between mb-1">
+        <Text className="text-[#1B2A1D] dark:text-[#F2E8CF]">{t(lang, "weeklyGoal")}</Text>
+        <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">
+          {doneCount} / {totalCount}
+        </Text>
+      </View>
+      <View className="h-2 bg-[#A7C957] dark:bg-[#6A994E] rounded-full mb-4 overflow-hidden">
         <View
           style={{ width: `${progress * 100}%` }}
-          className="h-full bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full"
+          className="h-full bg-[#386641] dark:bg-[#A7C957] rounded-full"
         />
       </View>
 
-      <QuickAddTask
-        onAdd={addTask}
-        existingTitles={tasks.map((t) => t.title)}
-        lists={visibleLists.map((l) => ({ id: l.id, name: listDisplayName(l, lang) }))}
-      />
+      {isReadOnly ? null : (
+      <View className="flex-row gap-2 mb-4">
+        <Pressable
+          onPress={() => {
+            setModalMode("add");
+            setModalOpen(true);
+          }}
+          onPressIn={addPress.onPressIn}
+          onPressOut={addPress.onPressOut}
+          className="flex-1 bg-[#386641] dark:bg-[#A7C957] rounded-2xl py-4 items-center justify-center"
+        >
+          <Animated.View style={{ transform: [{ scale: addPress.scale }] }}>
+            <AppIcon name="plus" size={24} color="#FFFFFF" darkColor="#1B2A1D" />
+          </Animated.View>
+          <Text className="text-white dark:text-[#1B2A1D] font-semibold mt-1">{t(lang, "addTask")}</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            setModalMode("search");
+            setModalOpen(true);
+          }}
+          onPressIn={searchPress.onPressIn}
+          onPressOut={searchPress.onPressOut}
+          className="flex-1 bg-[#386641] dark:bg-[#A7C957] rounded-2xl py-4 items-center justify-center"
+        >
+          <Animated.View style={{ transform: [{ scale: searchPress.scale }] }}>
+            <AppIcon name="search" size={24} color="#FFFFFF" darkColor="#1B2A1D" />
+          </Animated.View>
+          <Text className="text-white dark:text-[#1B2A1D] font-semibold mt-1">{t(lang, "searchTask")}</Text>
+        </Pressable>
+      </View>
+      )}
 
-      <TextInput
-        value={searchQuery}
-        onChangeText={setSearchQuery}
-        onFocus={() => setSearchFocused(true)}
-        onBlur={() => setSearchFocused(false)}
-        placeholder={t(lang, "searchPlaceholder")}
-        placeholderTextColor={colorScheme === "dark" ? "#8FAE7A" : "#3A5A40"}
-        className={`bg-white dark:bg-[#0F3D2E] rounded-2xl px-4 py-3 mb-4 text-base border text-[#2B2D42] dark:text-[#EDEDE9] ${
-          searchFocused ? "border-[#0F3D2E] dark:border-[#8FAE7A]" : "border-[#8FAE7A] dark:border-[#3A5A40]"
-        }`}
-      />
-
-      <Text className="text-lg font-semibold mb-2 text-[#2B2D42] dark:text-[#EDEDE9]">{t(lang, "doneThisWeek")}</Text>
-      <BarChart tasks={pageTasks} selectedDay={selectedDay} onSelectDay={setSelectedDay} />
+      <Text className="text-lg font-semibold mb-2 text-[#1B2A1D] dark:text-[#F2E8CF]">{t(lang, "doneThisWeek")}</Text>
+      <BarChart tasks={pageTasks} selectedDay={selectedDay} onSelectDay={setSelectedDay} weekend={weekend} weekendCustomDays={weekendCustomDays} />
 
       {selectedDay ? (
         <Pressable
           onPress={() => setSelectedDay(null)}
-          className="self-start bg-white dark:bg-[#3A5A40] border border-[#8FAE7A] dark:border-[#3A5A40] rounded-full px-3 py-1 mt-3 mb-1"
+          className="self-start bg-white dark:bg-[#6A994E] border border-[#A7C957] dark:border-[#6A994E] rounded-full px-3 py-1 mt-3 mb-1"
         >
-          <Text className="text-[#0F3D2E] dark:text-[#EDEDE9]">
+          <Text className="text-[#386641] dark:text-[#F2E8CF]">
             {t(lang, "showingDay").replace("{day}", dayShort(selectedDay, lang))} ✕
           </Text>
         </Pressable>
       ) : null}
+          </>
+        }
+        stickySectionHeadersEnabled={false}
+        removeClippedSubviews
+        className="flex-1 px-4"
+        contentContainerStyle={{ paddingBottom: 24 }}
+      />
+      <BottomSheetModal visible={modalOpen} onClose={closeModal} hasDropdown>
+        {modalMode === "add" ? (
+          <QuickAddTask
+            onAdd={addTaskAndClose}
+            existingTitles={tasks.map((t) => t.title)}
+            lists={visibleLists.map((l) => ({ id: l.id, name: listDisplayName(l, lang), kind: l.kind }))}
+            startDay={startDay}
+            defaultWeek={viewStart}
+            open={modalOpen}
+          />
+        ) : (
+          <View>
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoFocus
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
+              placeholder={t(lang, "searchPlaceholder")}
+              placeholderTextColor={colorScheme === "dark" ? "#A7C957" : "#6A994E"}
+              className={`bg-[#F2E8CF] dark:bg-[#1B2A1D] rounded-2xl px-4 py-3 text-base border text-[#1B2A1D] dark:text-[#F2E8CF] ${
+                searchFocused ? "border-[#386641] dark:border-[#A7C957]" : "border-[#A7C957] dark:border-[#6A994E]"
+              }`}
+            />
 
-      {query && visibleTasks.length === 0 ? (
-        <Text className="text-gray-500 dark:text-[#8FAE7A] text-center mt-4">
-          {t(lang, "noMatch").replace("{query}", searchQuery)}
-        </Text>
-      ) : null}
+            {/* Filters: Group + Done dropdowns */}
+            <View className="flex-row gap-2 mt-3">
+              <SearchDropdown
+                label={t(lang, "list")}
+                valueLabel={searchGroupLabel}
+                open={searchMenu === "group"}
+                onToggle={() => setSearchMenu(searchMenu === "group" ? null : "group")}
+                options={[
+                  { id: "all", label: t(lang, "all") },
+                  ...visibleLists.map((l) => ({ id: l.id, label: listDisplayName(l, lang) })),
+                ]}
+                selectedId={searchGroup ?? "all"}
+                onSelect={(id) => {
+                  setSearchGroup(id === "all" ? null : id);
+                  setSearchMenu(null);
+                }}
+              />
+              <SearchDropdown
+                label={t(lang, "status")}
+                valueLabel={searchDoneLabel}
+                open={searchMenu === "done"}
+                onToggle={() => setSearchMenu(searchMenu === "done" ? null : "done")}
+                options={[
+                  { id: "all", label: t(lang, "all") },
+                  { id: "done", label: t(lang, "done") },
+                  { id: "todo", label: t(lang, "toDo") },
+                ]}
+                selectedId={searchDone}
+                onSelect={(id) => {
+                  setSearchDone(id as "all" | "done" | "todo");
+                  setSearchMenu(null);
+                }}
+              />
+            </View>
 
-      {visibleLists.map((list) => {
-        const listTasks = visibleTasks.filter((t) => t.list === list.id);
-        const displayName = listDisplayName(list, lang);
-        return (
-          <View key={list.id}>
-            <Text className="text-lg font-semibold mt-4 mb-2 text-[#2B2D42] dark:text-[#EDEDE9]">
-              {displayName}
-            </Text>
-            {listTasks.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                onToggle={toggleTask}
-                onDelete={deleteTask}
-                onOpen={(id) => router.push(`/task/${id}`)}
+            {/* Sort: Newest first / Oldest first / A–Z */}
+            <View className="flex-row gap-2 mt-2">
+              <SearchDropdown
+                label={t(lang, "sortBy")}
+                valueLabel={searchSortLabel}
+                open={searchMenu === "sort"}
+                onToggle={() => setSearchMenu(searchMenu === "sort" ? null : "sort")}
+                options={[
+                  { id: "newest", label: t(lang, "newestFirst") },
+                  { id: "oldest", label: t(lang, "oldestFirst") },
+                  { id: "az", label: t(lang, "alphabetical") },
+                ]}
+                selectedId={searchSort}
+                onSelect={(id) => {
+                  setSearchSort(id as "newest" | "oldest" | "az");
+                  setSearchMenu(null);
+                }}
               />
-            ))}
-            {selectedDay ? null : list.kind === "dated" ? (
-              <AddMeetingInput
-                onAdd={addTask}
-                list={list.id}
-                placeholder={t(lang, "addToList").replace("{name}", displayName)}
-              />
-            ) : (
-              <AddTaskInput
-                list={list.id}
-                onAdd={addTask}
-                placeholder={t(lang, "addToList").replace("{name}", displayName)}
-                existingTitles={titlesFor(list.id)}
-              />
-            )}
+            </View>
+
+            {/* Results: flat list, no grouping — each row shows its group */}
+            <View className="mt-3">
+              {!query ? (
+                <Text className="text-sm text-gray-500 dark:text-[#A7C957] text-center mt-2">{t(lang, "searchHint")}</Text>
+              ) : searchResults.length === 0 ? (
+                <Text className="text-sm text-gray-500 dark:text-[#A7C957] text-center mt-2">
+                  {t(lang, "noMatch").replace("{query}", searchQuery)}
+                </Text>
+              ) : (
+                searchResults.map((task) => {
+                  const list = lists.find((l) => l.id === task.list);
+                  return (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      groupName={list ? listDisplayName(list, lang) : undefined}
+                      onToggle={toggleTask}
+                      onDelete={deleteTask}
+                      onOpen={openTask}
+                    />
+                  );
+                })
+              )}
+            </View>
           </View>
-        );
-      })}
-    </ScrollView>
+        )}
+      </BottomSheetModal>
+    </View>
   );
 }

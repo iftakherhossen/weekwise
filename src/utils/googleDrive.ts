@@ -1,10 +1,8 @@
-import Constants from "expo-constants";
-
 // Google Drive sync. The app signs in with the user's Google account and
 // keeps one file, weekwise-backup.json, on their Drive — created by the app,
 // so it is the only file the app can see (drive.file scope). The OAuth
-// client IDs come from app.json (expo.extra.googleClientIds); without them
-// Drive stays off and the app says so instead of failing quietly.
+// client IDs come from the .env file (EXPO_PUBLIC_GOOGLE_*_CLIENT_ID);
+// without them Drive stays off and the app says so instead of failing quietly.
 
 export interface GoogleClientIds {
   web?: string;
@@ -13,9 +11,12 @@ export interface GoogleClientIds {
 }
 
 export function getGoogleClientIds(): GoogleClientIds | null {
-  const extra = (Constants.expoConfig?.extra ?? {}) as { googleClientIds?: GoogleClientIds };
-  const ids = extra.googleClientIds;
-  if (!ids || (!ids.web && !ids.ios && !ids.android)) return null;
+  const ids: GoogleClientIds = {
+    web: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    ios: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+    android: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
+  };
+  if (!ids.web && !ids.ios && !ids.android) return null;
   return ids;
 }
 

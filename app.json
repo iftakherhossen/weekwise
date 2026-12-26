@@ -8,7 +8,8 @@
     "scheme": "weekwise",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.iftakher.weekwise"
     },
     "android": {
       "adaptiveIcon": {
@@ -17,18 +18,12 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.iftakher.weekwise"
     },
     "web": {
       "output": "server",
       "favicon": "./assets/images/favicon.png"
-    },
-    "extra": {
-      "googleClientIds": {
-        "web": "",
-        "ios": "",
-        "android": ""
-      }
     },
     "plugins": [
       "expo-router",
@@ -45,9 +40,11 @@
         "expo-notifications",
         {
           "icon": "./assets/images/icon.png",
-          "color": "#0F3D2E"
+          "color": "#386641"
         }
-      ]
+      ],
+      "expo-audio",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true,
