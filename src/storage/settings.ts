@@ -16,6 +16,8 @@ export interface ProfileSettings {
   startDay: StartDay;
   notifCount: number;
   notifType: NotifType;
+  meetingReminders: boolean;
+  meetingMinutesBefore: 5 | 10;
   backupGoogle: boolean;
   backupIcloud: boolean;
 }
@@ -27,6 +29,8 @@ export const DEFAULT_PROFILE: ProfileSettings = {
   startDay: "mon",
   notifCount: 2,
   notifType: "random",
+  meetingReminders: true,
+  meetingMinutesBefore: 10,
   backupGoogle: false,
   backupIcloud: false,
 };

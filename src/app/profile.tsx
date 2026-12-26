@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Google from "expo-auth-session/providers/google";
 import * as FileSystem from "expo-file-system";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -6,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useColorScheme } from "nativewind";
-import { dayShort, LANGUAGES, listDisplayName, setLanguage, t, useLanguage } from "../i18n/strings";
+import { dayShort, LANGUAGES, listDisplayName, localeFor, setLanguage, t, useLanguage } from "../i18n/strings";
 import { loadLists, LISTS_KEY } from "../storage/lists";
 import { loadRules, RULES_KEY } from "../storage/rules";
 import {
@@ -22,10 +23,14 @@ import {
 } from "../storage/settings";
 import { loadTasks, TASKS_KEY } from "../storage/tasks";
 import { closeOutWeekIfNeeded, CURRENT_WEEK_KEY, HISTORY_KEY, type WeekResult } from "../storage/weekHistory";
+import { ARCHIVE_KEY, loadWeekArchive, type ArchivedWeek } from "../storage/weekArchive";
+import { rescheduleReminders } from "../utils/notifications";
 import { buildWeeklySummary } from "../utils/summary";
+import { BACKUP_FILE_NAME, buildBackupData, getLastBackupAt, isBackupData, pickBackupFile, restoreBackupData, setLastBackupAt } from "../utils/backup";
+import { downloadBackupFromDrive, getGoogleClientIds, uploadBackupToDrive } from "../utils/googleDrive";
+import { formatWeekRange } from "../utils/weekPdf";
+import { buildWeekHtml, weekRangeText } from "../utils/weekPdf";
 import type { ListDef, Rule, Task } from "../types";
-
-const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export default function ProfileScreen() {
   const lang = useLanguage();
@@ -35,6 +40,19 @@ export default function ProfileScreen() {
   const [rules, setRules] = useState<Rule[]>([]);
   const [lists, setLists] = useState<ListDef[]>([]);
   const [history, setHistory] = useState<WeekResult[]>([]);
+  const [archive, setArchive] = useState<ArchivedWeek[]>([]);
+  const [openWeek, setOpenWeek] = useState<string | null>(null);
+  const [driveToken, setDriveToken] = useState<string | null>(null);
+  const [drivePending, setDrivePending] = useState<"upload" | "restore" | null>(null);
+  const [lastBackupAt, setLastBackupAtState] = useState<string | null>(null);
+
+  const clientIds = getGoogleClientIds();
+  const [, driveResponse, promptDriveSignIn] = Google.useAuthRequest({
+    clientId: clientIds?.web,
+    iosClientId: clientIds?.ios,
+    androidClientId: clientIds?.android,
+    scopes: ["https://www.googleapis.com/auth/drive.file"],
+  });
   const { colorScheme, setColorScheme } = useColorScheme();
 
   const refresh = useCallback(async () => {
@@ -51,6 +69,8 @@ export default function ProfileScreen() {
     setRules(savedRules ?? []);
     setLists(savedLists ?? []);
     setHistory(await closeOutWeekIfNeeded(list, prof.startDay));
+    setArchive(await loadWeekArchive());
+    setLastBackupAtState(await getLastBackupAt());
   }, []);
 
   useEffect(() => {
@@ -67,8 +87,27 @@ export default function ProfileScreen() {
   );
 
   useEffect(() => {
-    if (loaded) saveProfile(profile);
-  }, [profile, loaded]);
+    if (loaded) {
+      saveProfile(profile);
+      rescheduleReminders(tasks, profile, lang);
+    }
+  }, [profile, loaded, tasks, lang]);
+
+  useEffect(() => {
+    if (driveResponse?.type === "success") {
+      const token = driveResponse.authentication?.accessToken ?? null;
+      setDriveToken(token);
+      if (token && drivePending === "upload") {
+        setDrivePending(null);
+        void runDriveUpload(token);
+      } else if (token && drivePending === "restore") {
+        setDrivePending(null);
+        void runDriveRestore(token);
+      }
+    } else if (driveResponse?.type === "error" || driveResponse?.type === "dismiss") {
+      setDrivePending(null);
+    }
+  }, [driveResponse, drivePending]);
 
   const summary = buildWeeklySummary(tasks, rules, history);
   const note = t(lang, summary.noteKey)
@@ -85,8 +124,8 @@ export default function ProfileScreen() {
 
   const downloadBackup = async () => {
     try {
-      const data = { exportedAt: new Date().toISOString(), tasks, rules, lists, profile };
-      const path = (FileSystem.cacheDirectory ?? "") + "weekwise-backup.json";
+      const data = await buildBackupData();
+      const path = (FileSystem.cacheDirectory ?? "") + BACKUP_FILE_NAME;
       await FileSystem.writeAsStringAsync(path, JSON.stringify(data, null, 2));
       await Sharing.shareAsync(path);
     } catch {
@@ -94,20 +133,99 @@ export default function ProfileScreen() {
     }
   };
 
+  const runDriveUpload = async (token: string) => {
+    try {
+      const data = await buildBackupData();
+      await uploadBackupToDrive(token, JSON.stringify(data, null, 2));
+      const now = new Date().toISOString();
+      await setLastBackupAt(now);
+      setLastBackupAtState(now);
+      Alert.alert(t(lang, "backup"), t(lang, "backupDone"));
+    } catch {
+      Alert.alert(t(lang, "backup"), t(lang, "backupFailed"));
+    }
+  };
+
+  const runDriveRestore = async (token: string) => {
+    try {
+      const text = await downloadBackupFromDrive(token);
+      if (!text) {
+        Alert.alert(t(lang, "backup"), t(lang, "driveNoBackup"));
+        return;
+      }
+      const data: unknown = JSON.parse(text);
+      if (!isBackupData(data)) {
+        Alert.alert(t(lang, "backup"), t(lang, "restoreFailed"));
+        return;
+      }
+      await restoreBackupData(data);
+      await refresh();
+      Alert.alert(t(lang, "backup"), t(lang, "restoreDone"));
+    } catch {
+      Alert.alert(t(lang, "backup"), t(lang, "restoreFailed"));
+    }
+  };
+
+  const backupToDrive = () => {
+    if (!clientIds) {
+      Alert.alert(t(lang, "backup"), t(lang, "driveNotSetup"));
+      return;
+    }
+    if (driveToken) {
+      void runDriveUpload(driveToken);
+      return;
+    }
+    setDrivePending("upload");
+    void promptDriveSignIn();
+  };
+
+  const restoreFromDrive = () => {
+    if (!clientIds) {
+      Alert.alert(t(lang, "backup"), t(lang, "driveNotSetup"));
+      return;
+    }
+    if (driveToken) {
+      void runDriveRestore(driveToken);
+      return;
+    }
+    setDrivePending("restore");
+    void promptDriveSignIn();
+  };
+
+  const restoreFromFile = async () => {
+    const picked = await pickBackupFile();
+    if (picked.status === "cancelled") return;
+    if (picked.status === "invalid") {
+      Alert.alert(t(lang, "backup"), t(lang, "restoreFailed"));
+      return;
+    }
+    await restoreBackupData(picked.data);
+    await refresh();
+    Alert.alert(t(lang, "backup"), t(lang, "restoreDone"));
+  };
+
+  const weekHtml = () =>
+    buildWeekHtml({
+      tasks,
+      lists,
+      summary,
+      note,
+      weekRange: weekRangeText(profile.startDay, lang),
+      lang,
+    });
+
   const weekPdf = async () => {
     try {
-      const sections = lists
-        .map((l) => {
-          const items = tasks.filter((x) => x.list === l.id);
-          const lis = items
-            .map((x) => `<li>${x.done ? "✓" : "○"} ${escapeHtml(x.title)}</li>`)
-            .join("");
-          return `<h2>${escapeHtml(listDisplayName(l, lang))}</h2><ul>${lis}</ul>`;
-        })
-        .join("");
-      const html = `<html><body><h1>Weekwise — ${summary.done} of ${summary.total} done</h1>${sections}</body></html>`;
-      const { uri } = await Print.printToFileAsync({ html });
+      const { uri } = await Print.printToFileAsync({ html: weekHtml() });
       await Sharing.shareAsync(uri);
+    } catch {
+      Alert.alert(t(lang, "backup"), t(lang, "installNeeded"));
+    }
+  };
+
+  const weekPrint = async () => {
+    try {
+      await Print.printAsync({ html: weekHtml() });
     } catch {
       Alert.alert(t(lang, "backup"), t(lang, "installNeeded"));
     }
@@ -120,11 +238,12 @@ export default function ProfileScreen() {
         text: t(lang, "delete"),
         style: "destructive",
         onPress: async () => {
-          await AsyncStorage.multiRemove([TASKS_KEY, LISTS_KEY, RULES_KEY, HISTORY_KEY, CURRENT_WEEK_KEY, PROFILE_KEY]);
+          await AsyncStorage.multiRemove([TASKS_KEY, LISTS_KEY, RULES_KEY, HISTORY_KEY, CURRENT_WEEK_KEY, PROFILE_KEY, ARCHIVE_KEY]);
           setTasks([]);
           setRules([]);
           setLists([]);
           setHistory([]);
+          setArchive([]);
           setProfile(DEFAULT_PROFILE);
         },
       },
@@ -193,6 +312,60 @@ export default function ProfileScreen() {
       </View>
 
       <Text className="text-lg font-semibold mb-2 text-[#2B2D42] dark:text-[#EDEDE9]">
+        {t(lang, "pastWeeks")}
+      </Text>
+      <View className="bg-white dark:bg-[#0F3D2E] dark:border dark:border-[#3A5A40] rounded-2xl px-4 py-3 mb-4">
+        <Text className="text-sm text-gray-500 dark:text-[#8FAE7A] mb-2">
+          {t(lang, "pastWeeksSubtitle")}
+        </Text>
+        {archive.length === 0 ? (
+          <Text className="text-base text-[#2B2D42] dark:text-[#EDEDE9]">{t(lang, "noPastWeeks")}</Text>
+        ) : (
+          [...archive].reverse().map((week) => {
+            const open = openWeek === week.weekStart;
+            return (
+              <View key={week.weekStart} className="border-t border-[#EDEDE9] dark:border-[#3A5A40] pt-2 mt-2">
+                <Pressable onPress={() => setOpenWeek(open ? null : week.weekStart)}>
+                  <View className="flex-row justify-between items-center">
+                    <Text className="text-base font-semibold text-[#2B2D42] dark:text-[#EDEDE9]">
+                      {formatWeekRange(week.weekStart, week.weekEnd, lang)}
+                      {week.perfect ? " ✓" : ""}
+                    </Text>
+                    <Text className="text-base text-[#3A5A40] dark:text-[#8FAE7A]">
+                      {t(lang, "ofDone").replace("{done}", String(week.done)).replace("{total}", String(week.total))}
+                    </Text>
+                  </View>
+                  <Text className="text-sm text-gray-500 dark:text-[#8FAE7A]">
+                    {open ? t(lang, "hideTasks") : t(lang, "showTasks")}
+                  </Text>
+                </Pressable>
+                {open
+                  ? lists.map((list) => {
+                      const items = week.tasks.filter((x) => x.list === list.id);
+                      if (items.length === 0) return null;
+                      return (
+                        <View key={list.id} className="mt-2">
+                          <Text className="text-base font-semibold text-[#0F3D2E] dark:text-[#8FAE7A]">
+                            {listDisplayName(list, lang)}
+                          </Text>
+                          {items.map((item) => (
+                            <Text key={item.id} className="text-base text-[#2B2D42] dark:text-[#EDEDE9]">
+                              {item.done ? "✓ " : "○ "}
+                              {item.title}
+                              {item.note ? ` — ${item.note}` : ""}
+                            </Text>
+                          ))}
+                        </View>
+                      );
+                    })
+                  : null}
+              </View>
+            );
+          })
+        )}
+      </View>
+
+      <Text className="text-lg font-semibold mb-2 text-[#2B2D42] dark:text-[#EDEDE9]">
         {t(lang, "yourDetails")}
       </Text>
       <View className="bg-white dark:bg-[#0F3D2E] dark:border dark:border-[#3A5A40] rounded-2xl px-4 py-3 mb-4">
@@ -225,6 +398,9 @@ export default function ProfileScreen() {
         {t(lang, "notifications")}
       </Text>
       <View className="bg-white dark:bg-[#0F3D2E] dark:border dark:border-[#3A5A40] rounded-2xl px-4 py-3 mb-4">
+        <Text className="text-base font-semibold text-[#2B2D42] dark:text-[#EDEDE9] mb-2">
+          {t(lang, "taskReminders")}
+        </Text>
         <Text className="text-base text-[#2B2D42] dark:text-[#EDEDE9] mb-2">{t(lang, "remindersPerDay")}</Text>
         <View className="flex-row items-center gap-3 mb-3">
           <Pressable
@@ -251,6 +427,36 @@ export default function ProfileScreen() {
             ? t(lang, "remindersOff")
             : t(lang, "reminderPreview").replace("{n}", String(profile.notifCount))}
         </Text>
+
+        <View className="border-t border-[#8FAE7A] dark:border-[#3A5A40] my-3" />
+
+        <Text className="text-base font-semibold text-[#2B2D42] dark:text-[#EDEDE9] mb-2">
+          {t(lang, "meetingReminders")}
+        </Text>
+        <View className="flex-row items-center justify-between py-1 mb-2">
+          <Text className="text-base text-[#2B2D42] dark:text-[#EDEDE9]">{t(lang, "meetingReminders")}</Text>
+          <Switch
+            value={profile.meetingReminders}
+            onValueChange={(v) => updateProfile({ meetingReminders: v })}
+            trackColor={{ false: "#8FAE7A", true: "#0F3D2E" }}
+            thumbColor="#EDEDE9"
+            ios_backgroundColor="#8FAE7A"
+          />
+        </View>
+        {profile.meetingReminders ? (
+          <>
+            <Text className="text-base text-[#2B2D42] dark:text-[#EDEDE9] mb-2">{t(lang, "minutesBefore")}</Text>
+            <View className="flex-row gap-2 mb-2">
+              {chip(profile.meetingMinutesBefore === 5, t(lang, "min5"), () => updateProfile({ meetingMinutesBefore: 5 }))}
+              {chip(profile.meetingMinutesBefore === 10, t(lang, "min10"), () => updateProfile({ meetingMinutesBefore: 10 }))}
+            </View>
+            <Text className="text-sm text-gray-500 dark:text-[#8FAE7A]">
+              {t(lang, "meetingRemindersOn").replace("{n}", String(profile.meetingMinutesBefore))}
+            </Text>
+          </>
+        ) : (
+          <Text className="text-sm text-gray-500 dark:text-[#8FAE7A]">{t(lang, "meetingRemindersOff")}</Text>
+        )}
       </View>
 
       <Text className="text-lg font-semibold mb-2 text-[#2B2D42] dark:text-[#EDEDE9]">
@@ -267,6 +473,35 @@ export default function ProfileScreen() {
             ios_backgroundColor="#8FAE7A"
           />
         </View>
+        {profile.backupGoogle ? (
+          <>
+            <Pressable
+              onPress={backupToDrive}
+              className="bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full px-4 py-3 items-center mb-2"
+            >
+              <Text className="text-white dark:text-[#2B2D42] font-semibold">{t(lang, "backupToDrive")}</Text>
+            </Pressable>
+            <Pressable
+              onPress={restoreFromDrive}
+              className="bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full px-4 py-3 items-center mb-2"
+            >
+              <Text className="text-white dark:text-[#2B2D42] font-semibold">{t(lang, "restoreFromDrive")}</Text>
+            </Pressable>
+            {lastBackupAt ? (
+              <Text className="text-sm text-gray-500 dark:text-[#8FAE7A] mb-2">
+                {t(lang, "lastBackup").replace(
+                  "{date}",
+                  new Date(lastBackupAt).toLocaleDateString(localeFor(lang), {
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                )}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
         <View className="flex-row items-center justify-between py-1 mb-2">
           <Text className="text-base text-[#2B2D42] dark:text-[#EDEDE9]">{t(lang, "icloud")}</Text>
           <Switch
@@ -277,6 +512,17 @@ export default function ProfileScreen() {
             ios_backgroundColor="#8FAE7A"
           />
         </View>
+        {profile.backupIcloud ? (
+          <>
+            <Pressable
+              onPress={restoreFromFile}
+              className="bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full px-4 py-3 items-center mb-2"
+            >
+              <Text className="text-white dark:text-[#2B2D42] font-semibold">{t(lang, "restoreFromFile")}</Text>
+            </Pressable>
+            <Text className="text-sm text-gray-500 dark:text-[#8FAE7A] mb-2">{t(lang, "icloudHint")}</Text>
+          </>
+        ) : null}
         <Pressable
           onPress={downloadBackup}
           className="bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full px-4 py-3 items-center mb-2"
@@ -288,6 +534,12 @@ export default function ProfileScreen() {
           className="bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full px-4 py-3 items-center mb-2"
         >
           <Text className="text-white dark:text-[#2B2D42] font-semibold">{t(lang, "weekPdf")}</Text>
+        </Pressable>
+        <Pressable
+          onPress={weekPrint}
+          className="bg-[#0F3D2E] dark:bg-[#8FAE7A] rounded-full px-4 py-3 items-center mb-2"
+        >
+          <Text className="text-white dark:text-[#2B2D42] font-semibold">{t(lang, "printWeek")}</Text>
         </Pressable>
         <Pressable
           onPress={deleteAll}

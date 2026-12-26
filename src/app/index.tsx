@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useColorScheme } from "nativewind";
 import AddMeetingInput from "../components/AddMeetingInput";
 import AddTaskInput from "../components/AddTaskInput";
@@ -9,8 +9,10 @@ import QuickAddTask from "../components/QuickAddTask";
 import TaskRow from "../components/TaskRow";
 import { dayShort, listDisplayName, localeFor, t, useLanguage } from "../i18n/strings";
 import { DEFAULT_LISTS, loadLists } from "../storage/lists";
-import { loadProfile, type Language, type StartDay } from "../storage/settings";
+import { DEFAULT_PROFILE, loadProfile, type Language, type StartDay } from "../storage/settings";
 import { loadTasks, saveTasks } from "../storage/tasks";
+import { rolloverTasksIfNeeded } from "../storage/weekHistory";
+import { rescheduleReminders } from "../utils/notifications";
 import type { ListDef, Task, TaskList } from "../types";
 
 const initialTasks: Task[] = [
@@ -49,6 +51,7 @@ export default function HomeScreen() {
   const [searchFocused, setSearchFocused] = useState(false);
   const { colorScheme } = useColorScheme();
   const lang = useLanguage();
+  const router = useRouter();
 
   const refresh = useCallback(async () => {
     const [savedTasks, savedLists, savedProfile] = await Promise.all([
@@ -56,25 +59,33 @@ export default function HomeScreen() {
       loadLists(),
       loadProfile(),
     ]);
-    if (savedTasks) setTasks(savedTasks);
+    const start = savedProfile?.startDay ?? "mon";
+    // New week? Archive the old week and start fresh. Otherwise keep tasks.
+    const rolled = await rolloverTasksIfNeeded(savedTasks ?? [], start);
+    setTasks(rolled.tasks);
     if (savedLists) setLists(savedLists);
     if (savedProfile) setStartDay(savedProfile.startDay);
+    return { tasks: rolled.tasks, profile: savedProfile ?? DEFAULT_PROFILE };
   }, []);
 
   // Load saved tasks and lists once when the screen first opens.
   useEffect(() => {
     (async () => {
-      await refresh();
+      const { tasks: loadedTasks, profile } = await refresh();
       setLoaded(true);
+      await rescheduleReminders(loadedTasks, profile, lang);
     })();
-  }, [refresh]);
+  }, [refresh, lang]);
 
   // Reload tasks and lists whenever this tab gains focus (e.g. after
   // changing lists on the Lists tab), so nothing stale is shown or saved.
+  // The reminders are re-scheduled from the fresh tasks each time.
   useFocusEffect(
     useCallback(() => {
-      refresh();
-    }, [refresh])
+      refresh().then(({ tasks: loadedTasks, profile }) =>
+        rescheduleReminders(loadedTasks, profile, lang)
+      );
+    }, [refresh, lang])
   );
 
   // Save tasks on the phone every time they change (after the first load).
@@ -192,7 +203,13 @@ export default function HomeScreen() {
               {displayName}
             </Text>
             {listTasks.map((task) => (
-              <TaskRow key={task.id} task={task} onToggle={toggleTask} onDelete={deleteTask} />
+              <TaskRow
+                key={task.id}
+                task={task}
+                onToggle={toggleTask}
+                onDelete={deleteTask}
+                onOpen={(id) => router.push(`/task/${id}`)}
+              />
             ))}
             {selectedDay ? null : list.kind === "dated" ? (
               <AddMeetingInput
