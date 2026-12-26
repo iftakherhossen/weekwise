@@ -1,6 +1,3 @@
-<<<<<<< HEAD
-# weekwise
-=======
 # Weekwise
 
 **Your week, your rules.** A weekly task app that runs your week the way you run it — 7 days, your own lists, your own rules, and a friendly nudge when you need one.
@@ -89,4 +86,3 @@ MIT — see [LICENSE](LICENSE).
 ## Author
 
 Built by [Iftakher Hossen](https://github.com/iftakherhossen) — [iftakherhossen.dev](https://iftakherhossen.vercel.app)
->>>>>>> ccff0c7 (initial-project-setup)
