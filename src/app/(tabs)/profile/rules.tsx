@@ -211,6 +211,59 @@ export default function RulesScreen() {
 
   const closeModal = () => setModalOpen(false);
 
+  // The rule form as it was when the modal opened.
+  const openedFormRef = useRef<{ title: string; items: string[]; itemInput: string; reward: string; cycle: string; customKind: string; cycleWeeks: string; startDate: string; endDate: string } | null>(null);
+
+  // Snapshot the form when the modal opens, so the dirty check compares
+  // against exactly what openAddRule/openEditRule left in the form.
+  useEffect(() => {
+    if (modalOpen) {
+      openedFormRef.current = {
+        title: formTitle,
+        items: formItems,
+        itemInput: formItemInput,
+        reward: formReward,
+        cycle: formCycle,
+        customKind,
+        cycleWeeks: formCycleWeeks,
+        startDate: formStartDate,
+        endDate: formEndDate,
+      };
+    }
+    // Only the open matters — read from the render that opened the modal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalOpen]);
+
+  // Has the rule form changed since the modal opened?
+  const isRuleFormDirty = (): boolean => {
+    const snap = openedFormRef.current;
+    if (!snap) return false;
+    return (
+      formTitle !== snap.title ||
+      formItems.length !== snap.items.length ||
+      formItems.some((item, i) => item !== snap.items[i]) ||
+      formItemInput !== snap.itemInput ||
+      formReward !== snap.reward ||
+      formCycle !== snap.cycle ||
+      customKind !== snap.customKind ||
+      formCycleWeeks !== snap.cycleWeeks ||
+      formStartDate !== snap.startDate ||
+      formEndDate !== snap.endDate
+    );
+  };
+
+  // Closing the rule form with unsaved changes asks first.
+  const askCloseRuleModal = () => {
+    if (!isRuleFormDirty()) {
+      closeModal();
+      return;
+    }
+    Alert.alert(t(lang, "discardChangesTitle"), t(lang, "discardChangesBody"), [
+      { text: t(lang, "cancel"), style: "cancel" },
+      { text: t(lang, "goBack"), onPress: () => closeModal() },
+    ]);
+  };
+
   const addFormItem = () => {
     const line = formItemInput.trim();
     if (!line) return;
@@ -271,8 +324,8 @@ export default function RulesScreen() {
   };
 
   // Saving an edit asks first: "This rule will be changed. Tap Confirm to
-  // save, or Cancel to go back." Cancel leaves the form open so the user
-  // can keep editing. Adding a brand-new rule needs no confirmation.
+  // save, or Go back to keep editing." Go back leaves the form open so the
+  // user can keep editing. Adding a brand-new rule needs no confirmation.
   const saveRule = () => {
     if (!editingId) {
       doSaveRule();
@@ -282,7 +335,7 @@ export default function RulesScreen() {
       t(lang, "updateConfirm").replace("{item}", t(lang, "itemRule")),
       undefined,
       [
-        { text: t(lang, "cancel"), style: "cancel" },
+        { text: t(lang, "goBack"), style: "cancel" },
         { text: t(lang, "confirm"), onPress: () => doSaveRule() },
       ]
     );
@@ -473,7 +526,7 @@ export default function RulesScreen() {
         );
       })}
       </ScrollView>
-      <BottomSheetModal visible={modalOpen} onClose={closeModal}>
+      <BottomSheetModal visible={modalOpen} onClose={askCloseRuleModal}>
         <Text className="text-lg font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-3">
           {editingId ? t(lang, "editRule") : t(lang, "addRule")}
         </Text>

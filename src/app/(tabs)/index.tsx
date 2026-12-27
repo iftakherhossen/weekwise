@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Animated, Pressable, SectionList, Text, TextInput, View } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
+import { Animated, Pressable, ScrollView, SectionList, Text, TextInput, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import { useColorScheme } from "nativewind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BarChart from "../../components/BarChart";
 import BottomSheetModal from "../../components/BottomSheetModal";
 import QuickAddTask from "../../components/QuickAddTask";
 import TaskRow from "../../components/TaskRow";
+import TaskDetailModal from "../../components/TaskDetailModal";
 import { AnimatedChevron, AppIcon, PopIcon, PressIcon, usePressScale } from "../../components/AnimatedGlyph";
 import { useToast } from "../../components/Toast";
 import { dayShort, getLanguage, listDisplayName, localeFor, t, useLanguage } from "../../i18n/strings";
@@ -22,12 +23,12 @@ import { formatWeekRange } from "../../utils/weekPdf";
 import type { ListDef, Task, TaskList } from "../../types";
 
 const initialTasks: Task[] = [
-  { id: "1", title: "Submit internship application", list: "priority", done: false, completedDay: null, createdAt: "2026-12-26" },
-  { id: "2", title: "Book driving theory test", list: "priority", done: false, completedDay: null, createdAt: "2026-12-26" },
-  { id: "3", title: "Buy groceries", list: "todo", done: false, completedDay: null, createdAt: "2026-12-26" },
-  { id: "4", title: "Clean the room", list: "todo", done: true, completedDay: "Sat", createdAt: "2026-12-26" },
-  { id: "5", title: "Team meeting", list: "meeting", done: false, completedDay: null, day: "Mon", time: "10:00", createdAt: "2026-12-26" },
-  { id: "6", title: "Drink water", list: "reminder", done: false, completedDay: null, createdAt: "2026-12-26" },
+  { id: "1", title: "Submit internship application", list: "priority", done: false, completedDay: null, createdAt: "2026-12-26", updatedAt: "2026-12-26" },
+  { id: "2", title: "Book driving theory test", list: "priority", done: false, completedDay: null, createdAt: "2026-12-26", updatedAt: "2026-12-26" },
+  { id: "3", title: "Buy groceries", list: "todo", done: false, completedDay: null, createdAt: "2026-12-26", updatedAt: "2026-12-26" },
+  { id: "4", title: "Clean the room", list: "todo", done: true, completedDay: "Sat", createdAt: "2026-12-26", updatedAt: "2026-12-26" },
+  { id: "5", title: "Team meeting", list: "meeting", done: false, completedDay: null, day: "Mon", time: "10:00", createdAt: "2026-12-26", updatedAt: "2026-12-26" },
+  { id: "6", title: "Drink water", list: "reminder", done: false, completedDay: null, createdAt: "2026-12-26", updatedAt: "2026-12-26" },
 ];
 
 const todayDay = () => {
@@ -79,7 +80,12 @@ function SearchDropdown({
         <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A8BFA5" />
       </Pressable>
       {open ? (
-        <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
+        <ScrollView
+          style={{ maxHeight: 240 }}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+          className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden"
+        >
           {options.map((option, i) => {
             const isSelected = option.id === selectedId;
             return (
@@ -105,7 +111,7 @@ function SearchDropdown({
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       ) : null}
     </View>
   );
@@ -127,6 +133,10 @@ export default function HomeScreen() {
   const [greetName, setGreetName] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "search">("add");
+  // The task open in the detail modal (its id), or null when the modal
+  // is closed. Tapping a task opens the modal instead of navigating to
+  // the old task/[id] page.
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
   // The congratulations summary for a week that ended with the first
   // rule met (0 tasks left) — shown once when the app opens in the new
   // week, then dismissed.
@@ -145,7 +155,6 @@ export default function HomeScreen() {
   // re-renders when the window size changes (rotate, fold/unfold).
   const resp = useResponsive();
   const lang = useLanguage();
-  const router = useRouter();
   const { showToast } = useToast();
   // Press-scale for the Add/Search grid buttons, so the icon inside each
   // button shrinks while it is pressed.
@@ -221,9 +230,13 @@ export default function HomeScreen() {
   // back to offset 0 instead of staying where it was left. This only
   // moves the scroll position — the search text and filters are untouched
   // (search lives in the sheet, not in this list).
+  // NOTE: SectionList has no scrollToOffset (that is a FlatList method) —
+  // scroll the underlying ScrollView to the top instead. getScrollResponder
+  // returns the ScrollView, which has scrollTo. The guards keep this a
+  // no-op (never a crash) if the list is not mounted yet.
   useFocusEffect(
     useCallback(() => {
-      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      listRef.current?.getScrollResponder()?.scrollTo?.({ x: 0, y: 0, animated: false });
     }, [])
   );
 
@@ -244,7 +257,7 @@ export default function HomeScreen() {
       prev.map((t) => {
         if (t.id !== id) return t;
         const done = !t.done;
-        return { ...t, done, completedDay: done ? todayDay() : null };
+        return { ...t, done, completedDay: done ? todayDay() : null, updatedAt: new Date().toISOString() };
       })
     );
   }, []);
@@ -253,19 +266,44 @@ export default function HomeScreen() {
     setTasks((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Opening a task to edit it asks first: "Do you want to continue?"
-  // Continue opens the detail page; Cancel stays here.
-  const openTask = useCallback(
-    (id: string) => {
-      Alert.alert(t(lang, "editWarning"), undefined, [
-        { text: t(lang, "cancel"), style: "cancel" },
-        { text: t(lang, "continue"), onPress: () => router.push(`/task/${id}`) },
-      ]);
+  // Tapping a task opens it in the detail modal over this page — no
+  // navigation, no "Do you want to continue?" prompt any more. (The
+  // old task/[id] page is left in place, unused.)
+  const openTask = useCallback((id: string) => {
+    setDetailTaskId(id);
+  }, []);
+
+  // Saving from the modal: replace the task in this page's state (the
+  // save effect persists it) and close the modal. Marking it done in
+  // the modal also stamps the day it was ticked off, as the list
+  // toggle does; unticking clears it again.
+  const saveDetailTask = useCallback(
+    (updated: Task) => {
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === updated.id
+            ? { ...updated, updatedAt: new Date().toISOString(), completedDay: updated.done ? t.completedDay ?? todayDay() : null }
+            : t
+        )
+      );
+      setDetailTaskId(null);
+      showToast(t(lang, "taskUpdated"), "success");
     },
-    [lang, router]
+    [lang, showToast]
   );
 
-  const addTask = (title: string, list: TaskList, day?: string, time?: string, priority?: number, remindTime?: string, week?: string) => {
+  // Deleting from the modal (after its own confirmation): remove the
+  // task and close the modal.
+  const deleteDetailTask = useCallback(
+    (id: string) => {
+      deleteTask(id);
+      setDetailTaskId(null);
+    },
+    [deleteTask]
+  );
+
+  const addTask = (title: string, list: TaskList, day?: string, time?: string, priority?: number, remindTime?: string, week?: string, note?: string) => {
+    const now = new Date().toISOString();
     const newTask: Task = {
       id: Date.now().toString(),
       title,
@@ -277,7 +315,12 @@ export default function HomeScreen() {
       time,
       priority,
       remindTime,
-      createdAt: new Date().toISOString().split("T")[0],
+      note,
+      // Creation is also an update: createdAt and updatedAt both store
+      // the full timestamp (with time), so the modal's "Created" and
+      // "Updated" rows show the real time the task was made.
+      createdAt: now,
+      updatedAt: now,
     };
     setTasks((prev) => [...prev, newTask]);
   };
@@ -293,8 +336,8 @@ export default function HomeScreen() {
     setSearchMenu(null);
   };
 
-  const addTaskAndClose = (title: string, list: TaskList, day?: string, time?: string, priority?: number, remindTime?: string, week?: string) => {
-    addTask(title, list, day, time, priority, remindTime, week);
+  const addTaskAndClose = (title: string, list: TaskList, day?: string, time?: string, priority?: number, remindTime?: string, week?: string, note?: string) => {
+    addTask(title, list, day, time, priority, remindTime, week, note);
     closeModal();
     showToast(t(lang, "taskAdded"), "success");
   };
@@ -354,17 +397,19 @@ export default function HomeScreen() {
     return !selectedDay || (t.done && t.completedDay === selectedDay);
   });
 
-  // One section per visible list, for the virtualized SectionList below
-  // (only visible rows are rendered, which is the memory win for long
-  // lists). With a day filter active, a list with no completed tasks
-  // that day is skipped entirely — no heading, no "No tasks yet" line.
+  // One section per visible list that has tasks this week, for the
+  // virtualized SectionList below (only visible rows are rendered,
+  // which is the memory win for long lists). A list with no tasks in
+  // the viewed week is hidden entirely — no heading, no "No tasks yet"
+  // line. With a day filter active, a list with no completed tasks
+  // that day is skipped too.
   const sections = visibleLists
     .map((list) => {
       const listTasks = visibleTasks.filter((t) => t.list === list.id);
       const totalInList = viewTasks.filter((x) => x.list === list.id).length;
       return { list, data: listTasks, totalInList };
     })
-    .filter((s) => !(selectedDay && s.data.length === 0));
+    .filter((s) => s.totalInList > 0 && !(selectedDay && s.data.length === 0));
 
   // Search results (sheet only): a flat list, live as you type, matching
   // the title and respecting the group and done filters, then sorted. An
@@ -399,6 +444,10 @@ export default function HomeScreen() {
         ? t(lang, "oldestFirst")
         : t(lang, "alphabetical");
 
+  // The task shown in the detail modal, if one is open.
+  const detailTask = detailTaskId ? tasks.find((t) => t.id === detailTaskId) ?? null : null;
+  const detailList = detailTask ? lists.find((l) => l.id === detailTask.list) : undefined;
+
   return (
     <View
       className="flex-1 bg-[#F2E8CF] dark:bg-[#0F1E12]"
@@ -412,20 +461,14 @@ export default function HomeScreen() {
           <TaskRow
             task={item}
             onToggle={toggleTask}
-            onDelete={deleteTask}
             onOpen={openTask}
             readOnly={isReadOnly}
           />
         )}
         renderSectionHeader={({ section }) => (
-          <View>
-            <Text className="text-lg font-nunito-semibold mt-4 mb-2 text-[#1B2A1D] dark:text-[#F2EDE3]">
-              {listDisplayName(section.list, lang)}
-            </Text>
-            {section.totalInList === 0 ? (
-              <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] mb-2">{t(lang, "emptyList")}</Text>
-            ) : null}
-          </View>
+          <Text className="text-lg font-nunito-semibold mt-4 mb-2 text-[#1B2A1D] dark:text-[#F2EDE3]">
+            {listDisplayName(section.list, lang)}
+          </Text>
         )}
         ListHeaderComponent={
           <>
@@ -541,23 +584,56 @@ export default function HomeScreen() {
       ) : null}
           </>
         }
+        // No tasks at all this week: a single empty state instead of
+        // empty list sections — a message with an "Add a task" button
+        // that opens the same Add sheet as the + button. Only when the
+        // week truly has no tasks (a day filter hiding everything does
+        // not count). Read-only (archived) weeks show the message only.
+        ListEmptyComponent={
+          totalCount === 0 ? (
+            <View className="items-center mt-6">
+              <Text className="text-base text-gray-500 dark:text-[#A8BFA5] text-center">{t(lang, "emptyWeek")}</Text>
+              {isReadOnly ? null : (
+                <Pressable
+                  onPress={() => {
+                    setModalMode("add");
+                    setModalOpen(true);
+                  }}
+                  className="bg-[#386641] dark:bg-[#A8BFA5] rounded-full px-6 py-3 mt-4"
+                >
+                  <Text className="text-white dark:text-[#0F1E12] text-base font-nunito-semibold">{t(lang, "addTaskTitle")}</Text>
+                </Pressable>
+              )}
+            </View>
+          ) : null
+        }
         stickySectionHeadersEnabled={false}
         removeClippedSubviews
         className={`flex-1 ${resp.padClass}`}
         style={resp.contentStyle}
         contentContainerStyle={{ paddingBottom: 24 }}
       />
+      {/* Add task — QuickAddTask owns its own sheet now, so the Add
+          button can sit in the sheet footer (pinned to the bottom)
+          instead of at the end of the scrolling fields. */}
+      <QuickAddTask
+        visible={modalOpen && modalMode === "add"}
+        onClose={closeModal}
+        onAdd={addTaskAndClose}
+        existingTitles={tasks.map((t) => t.title)}
+        lists={visibleLists.map((l) => ({ id: l.id, name: listDisplayName(l, lang), kind: l.kind }))}
+        startDay={startDay}
+        defaultWeek={viewStart}
+      />
       <BottomSheetModal
-        visible={modalOpen}
+        visible={modalOpen && modalMode === "search"}
         onClose={closeModal}
         hasDropdown
         // The search input + filters are the fixed header: they stay
         // visible while typing and only the results below scroll, so the
         // view no longer jumps and hides the input on every keystroke.
-        // The add sheet passes no header, so QuickAddTask is unchanged.
         header={
-          modalMode === "search" ? (
-            <View>
+          <View>
               <TextInput
                 value={searchQuery}
                 onChangeText={setSearchQuery}
@@ -626,46 +702,33 @@ export default function HomeScreen() {
                 />
               </View>
             </View>
-          ) : undefined
         }
       >
-        {modalMode === "add" ? (
-          <QuickAddTask
-            onAdd={addTaskAndClose}
-            existingTitles={tasks.map((t) => t.title)}
-            lists={visibleLists.map((l) => ({ id: l.id, name: listDisplayName(l, lang), kind: l.kind }))}
-            startDay={startDay}
-            defaultWeek={viewStart}
-            open={modalOpen}
-          />
-        ) : (
-          <View>
-            {/* Results: flat list, no grouping — each row shows its group */}
-            <View className="mt-3">
-              {!query ? (
-                <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] text-center mt-2">{t(lang, "searchHint")}</Text>
-              ) : searchResults.length === 0 ? (
-                <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] text-center mt-2">
-                  {t(lang, "noMatch").replace("{query}", searchQuery)}
-                </Text>
-              ) : (
-                searchResults.map((task) => {
-                  const list = lists.find((l) => l.id === task.list);
-                  return (
-                    <TaskRow
-                      key={task.id}
-                      task={task}
-                      groupName={list ? listDisplayName(list, lang) : undefined}
-                      onToggle={toggleTask}
-                      onDelete={deleteTask}
-                      onOpen={openTask}
-                    />
-                  );
-                })
-              )}
-            </View>
+        <View>
+          {/* Results: flat list, no grouping — each row shows its group */}
+          <View className="mt-3">
+            {!query ? (
+              <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] text-center mt-2">{t(lang, "searchHint")}</Text>
+            ) : searchResults.length === 0 ? (
+              <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] text-center mt-2">
+                {t(lang, "noMatch").replace("{query}", searchQuery)}
+              </Text>
+            ) : (
+              searchResults.map((task) => {
+                const list = lists.find((l) => l.id === task.list);
+                return (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    groupName={list ? listDisplayName(list, lang) : undefined}
+                    onToggle={toggleTask}
+                    onOpen={openTask}
+                  />
+                );
+              })
+            )}
           </View>
-        )}
+        </View>
       </BottomSheetModal>
       {/* Congratulations summary — shown once when a week ends with the
           first rule met (0 tasks left). */}
@@ -695,6 +758,22 @@ export default function HomeScreen() {
           </View>
         ) : null}
       </BottomSheetModal>
+      {/* Task detail modal — tapping a task (in the list or in search
+          results) opens its details in this bottom sheet over the Week
+          page, instead of navigating to the old task/[id] page.
+          Dismissing it (swipe down, tap outside, drag handle) returns
+          to this list as it was. The old task/[id].tsx page is left in
+          place, unused. */}
+      <TaskDetailModal
+        task={detailTask}
+        listName={detailList ? listDisplayName(detailList, lang) : undefined}
+        lists={visibleLists.map((l) => ({ id: l.id, name: listDisplayName(l, lang), kind: l.kind }))}
+        startDay={startDay}
+        onClose={() => setDetailTaskId(null)}
+        onToggleDone={toggleTask}
+        onSave={saveDetailTask}
+        onDelete={deleteDetailTask}
+      />
     </View>
   );
 }

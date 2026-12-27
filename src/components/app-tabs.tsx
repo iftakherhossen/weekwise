@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Pressable, Text, View } from "react-native";
 // The headless Tabs pieces live in "expo-router/ui" — the "expo-router"
 // root does NOT export TabList/TabSlot/TabTrigger (importing them from
@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppIcon, type IconName } from "@/components/AnimatedGlyph";
 import { t, useLanguage, type StringKey } from "@/i18n/strings";
+import { loadNotifications, subscribeToNotifications } from "@/storage/notifications";
 
 // Custom tab bar (expo-router v6 headless Tabs): a deep-green bar with
 // bigger white icons, no labels. The active icon is slightly bigger
@@ -43,6 +44,7 @@ function TabButton({
   icon,
   label,
   showTooltip,
+  showDot,
   isFocused,
   onPress,
   onLongPress,
@@ -51,6 +53,8 @@ function TabButton({
   icon: IconName;
   label: string;
   showTooltip: boolean;
+  // showDot is the unread dot on the Notifications bell (see AppTabs).
+  showDot?: boolean;
   // isFocused / onPress / onLongPress come from the TabTrigger (via its
   // asChild Slot). onPressOut is passed directly on this element.
   isFocused?: boolean;
@@ -85,7 +89,16 @@ function TabButton({
         </View>
       ) : null}
       <Animated.View style={{ transform: [{ scale }], opacity: isFocused ? 1 : 0.5 }}>
-        <AppIcon name={icon} size={26} color="#FFFFFF" />
+        <View>
+          <AppIcon name={icon} size={26} color="#FFFFFF" />
+          {showDot ? (
+            // Unread dot on the bell — same 10px dot as the inbox rows
+            // (deep green in light mode, light green in dark mode). The
+            // thin white ring keeps it visible on the deep-green bar,
+            // where the deep-green dot alone would blend in.
+            <View className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#386641] dark:bg-[#A7C957] border border-white" />
+          ) : null}
+        </View>
       </Animated.View>
     </Pressable>
   );
@@ -117,6 +130,21 @@ export default function AppTabs() {
   // Which tab's name tooltip is showing (long-press), if any.
   const [tooltipIndex, setTooltipIndex] = useState<number | null>(null);
   const tooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Unread dot on the Notifications bell: true when at least one inbox
+  // notification is unread. Re-checked on mount and whenever the inbox
+  // is saved (a notification is read, added or deleted), so the dot goes
+  // away the moment the last unread one is read — even while the user is
+  // still on the Notifications tab.
+  const [hasUnread, setHasUnread] = useState(false);
+  const refreshUnread = useCallback(async () => {
+    const list = await loadNotifications();
+    setHasUnread(list.some((item) => !item.read));
+  }, []);
+  useEffect(() => {
+    refreshUnread();
+    return subscribeToNotifications(refreshUnread);
+  }, [refreshUnread]);
 
   const showTooltip = (index: number) => {
     if (tooltipTimer.current) clearTimeout(tooltipTimer.current);
@@ -152,6 +180,7 @@ export default function AppTabs() {
                 icon={tab.icon as IconName}
                 label={t(lang, tab.labelKey as StringKey)}
                 showTooltip={tooltipIndex === index}
+                showDot={tab.name === "notifications" && hasUnread}
                 onPressOut={hideTooltip}
               />
             </TabTrigger>

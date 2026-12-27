@@ -6,7 +6,12 @@ export const TASKS_KEY = "weekwise.tasks.v1";
 export async function loadTasks(): Promise<Task[] | null> {
   try {
     const raw = await AsyncStorage.getItem(TASKS_KEY);
-    return raw ? (JSON.parse(raw) as Task[]) : null;
+    if (!raw) return null;
+    const tasks = JSON.parse(raw) as Task[];
+    // Tasks saved before updatedAt existed get it from createdAt, so the
+    // detail modal always has a sensible "Updated" value instead of
+    // "Not set" for old tasks.
+    return tasks.map((t) => (t.updatedAt ? t : { ...t, updatedAt: t.createdAt }));
   } catch {
     return null;
   }

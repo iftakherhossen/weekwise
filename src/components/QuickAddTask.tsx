@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useColorScheme } from "nativewind";
 import { dayShort, t, useLanguage } from "../i18n/strings";
 import type { StartDay } from "../storage/settings";
 import { isoWeekNumber, shiftWeekISO, weekStartISO } from "../storage/weekHistory";
 import type { TaskList } from "../types";
 import { findSimilar } from "../utils/tasks";
+import BottomSheetModal from "./BottomSheetModal";
 import PrioritySlider from "./PrioritySlider";
 import { AnimatedChevron, PopIcon } from "./AnimatedGlyph";
 
@@ -19,7 +20,8 @@ interface QuickAddTaskProps {
     time?: string,
     priority?: number,
     remindTime?: string,
-    week?: string
+    week?: string,
+    note?: string
   ) => void;
   existingTitles: string[];
   lists: { id: string; name: string; kind: "week" | "dated" }[];
@@ -29,13 +31,17 @@ interface QuickAddTaskProps {
   // tab); the current week when not given.
   defaultWeek?: string;
   // True while the Add sheet is open — the picker resets to the default
-  // week each time it opens.
-  open: boolean;
+  // week each time it opens, and the sheet itself is shown.
+  visible: boolean;
+  // Closes the sheet (swipe down, tap outside, drag handle).
+  onClose: () => void;
 }
 
-export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, defaultWeek, open }: QuickAddTaskProps) {
+export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, defaultWeek, visible, onClose }: QuickAddTaskProps) {
   const [text, setText] = useState("");
+  const [note, setNote] = useState("");
   const [focused, setFocused] = useState(false);
+  const [noteFocused, setNoteFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selected, setSelected] = useState<TaskList>(() =>
     lists.some((l) => l.id === "todo") ? "todo" : (lists[0]?.id ?? "todo")
@@ -61,8 +67,8 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
   const [weekMenuOpen, setWeekMenuOpen] = useState(false);
   // Reset the picker to the default week each time the sheet opens.
   useEffect(() => {
-    if (open) setSelectedWeek(defaultWeek ?? currentWeekStart);
-  }, [open, defaultWeek, currentWeekStart]);
+    if (visible) setSelectedWeek(defaultWeek ?? currentWeekStart);
+  }, [visible, defaultWeek, currentWeekStart]);
 
   const weekLabel = (iso: string) => {
     const base = t(lang, "weekNumber").replace("{n}", String(isoWeekNumber(iso)));
@@ -76,6 +82,10 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
   const isPriority = effectiveSelected === "priority";
   const isReminder = effectiveSelected === "reminder";
 
+  // The title is required: whitespace-only does not count. The Add
+  // button is faded and disabled until there is a real title.
+  const canSubmit = text.trim().length > 0;
+
   const submit = () => {
     const title = text.trim();
     if (!title) return;
@@ -86,9 +96,11 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
       isDated ? time.trim() || undefined : undefined,
       isPriority ? priority : undefined,
       isReminder ? remindTime.trim() || undefined : undefined,
-      selectedWeek
+      selectedWeek,
+      note.trim() || undefined
     );
     setText("");
+    setNote("");
     setTime("");
     setRemindTime("");
   };
@@ -98,8 +110,30 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
       ? "border-[#386641] dark:border-[#A8BFA5]"
       : "border-[#A7C957] dark:border-[#2A4A2C]";
 
+  // QuickAddTask owns its sheet now, so the Add button can sit in the
+  // sheet footer (pinned to the bottom) instead of at the end of the
+  // scrolling fields. Same pattern as the task detail modal's Done /
+  // To do button. On iOS the sheet is taller than the fields, so a
+  // button at the end of the scrolling content floated in the middle
+  // with empty space below it; the footer stays fixed at the bottom.
   return (
+    <BottomSheetModal
+      visible={visible}
+      onClose={onClose}
+      hasDropdown
+      footer={
+        <Pressable
+          onPress={submit}
+          disabled={!canSubmit}
+          className={`bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl h-12 items-center justify-center ${canSubmit ? "" : "opacity-40"}`}
+        >
+          <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold text-base">{t(lang, "add")}</Text>
+        </Pressable>
+      }
+    >
     <View className="mb-4 z-10">
+      <Text className="text-xl font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3] px-1">{t(lang, "addTaskTitle")}</Text>
+      <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] px-1 mb-2">{t(lang, "addTaskSubtitle")}</Text>
       <View className="relative mb-2">
         <Pressable
           onPress={() => setWeekMenuOpen((o) => !o)}
@@ -111,7 +145,12 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
           <AnimatedChevron open={weekMenuOpen} size={16} color="#386641" darkColor="#A8BFA5" />
         </Pressable>
         {weekMenuOpen ? (
-          <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
+          <ScrollView
+            className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden"
+            style={{ maxHeight: 240 }}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+          >
             {weekOptions.map((option, i) => {
               const isSelected = option === selectedWeek;
               return (
@@ -140,7 +179,7 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         ) : null}
       </View>
 
@@ -155,7 +194,12 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
           <AnimatedChevron open={menuOpen} size={16} color="#386641" darkColor="#A8BFA5" />
         </Pressable>
         {menuOpen ? (
-          <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
+          <ScrollView
+            className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden"
+            style={{ maxHeight: 240 }}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+          >
             {lists.map((option, i) => {
               const isSelected = option.id === effectiveSelected;
               return (
@@ -184,10 +228,13 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         ) : null}
       </View>
 
+      {/* Title input: a normal single-line input, same height as the
+          picker rows (h-12), text vertically centred. No explicit
+          lineHeight — on iOS it pushed the text off-centre. */}
       <View
         className={`flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 h-12 border ${inputBorder(focused)}`}
       >
@@ -199,7 +246,8 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
           onBlur={() => setFocused(false)}
           placeholder={t(lang, "quickAddPlaceholder")}
           placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
-          className="flex-1 text-base py-2 text-[#1B2A1D] dark:text-[#F2EDE3]"
+          textAlignVertical="center"
+          className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]"
         />
       </View>
       {similar ? (
@@ -207,6 +255,29 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
           {t(lang, "dupWarning").replace("{name}", similar)}
         </Text>
       ) : null}
+
+      {/* Notes: an optional multi-line textarea — the task saves it as its
+          note. The Add button only depends on the title, never on this
+          field. Taller (about 3 lines) with an explicit lineHeight, so
+          descenders (y, g, p, j) in Nunito are fully visible. */}
+      <View className="mt-2">
+        <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] mb-1 px-1">
+          {t(lang, "notes")} ({t(lang, "optional")})
+        </Text>
+        <TextInput
+          value={note}
+          onChangeText={setNote}
+          onFocus={() => setNoteFocused(true)}
+          onBlur={() => setNoteFocused(false)}
+          placeholder={t(lang, "notesPlaceholder")}
+          placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
+          multiline
+          numberOfLines={4}
+          textAlignVertical="top"
+          className={`bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 py-3 text-base border text-[#1B2A1D] dark:text-[#F2EDE3] ${inputBorder(noteFocused)}`}
+          style={{ minHeight: 110, lineHeight: 24 }}
+        />
+      </View>
 
       {isDated ? (
         <View className="flex-row gap-2 mt-2">
@@ -219,7 +290,12 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
               <AnimatedChevron open={dayMenuOpen} size={16} color="#386641" darkColor="#A8BFA5" />
             </Pressable>
             {dayMenuOpen ? (
-              <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
+              <ScrollView
+                className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden"
+                style={{ maxHeight: 240 }}
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+              >
                 {DAYS.map((d, i) => (
                   <Pressable
                     key={d}
@@ -242,7 +318,7 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
                     </Text>
                   </Pressable>
                 ))}
-              </View>
+              </ScrollView>
             ) : null}
           </View>
           <TextInput
@@ -276,12 +352,7 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
         </View>
       ) : null}
 
-      <Pressable
-        onPress={submit}
-        className="bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl h-12 items-center justify-center mt-2"
-      >
-        <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold text-base">{t(lang, "add")}</Text>
-      </Pressable>
     </View>
+    </BottomSheetModal>
   );
 }

@@ -169,6 +169,8 @@ async function doRollover(
         done: false,
         completedDay: null,
         week: thisStart,
+        // A fresh copy for the new week, so it counts as updated now.
+        updatedAt: new Date().toISOString(),
       }));
     const nextTasks = [...kept, ...carried];
     await AsyncStorage.setItem(CURRENT_WEEK_KEY, thisStart);

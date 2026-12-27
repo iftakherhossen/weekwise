@@ -127,6 +127,18 @@ export default function ListsScreen() {
     showToast(t(lang, "listAdded"), "success");
   };
 
+  // Closing the add-list sheet with a typed name asks first.
+  const askCloseListModal = () => {
+    if (!newName.trim()) {
+      setListModalOpen(false);
+      return;
+    }
+    Alert.alert(t(lang, "discardChangesTitle"), t(lang, "discardChangesBody"), [
+      { text: t(lang, "cancel"), style: "cancel" },
+      { text: t(lang, "goBack"), onPress: () => setListModalOpen(false) },
+    ]);
+  };
+
   const startRename = (list: ListDef) => {
     renameDoneRef.current = false;
     setEditingId(list.id);
@@ -136,8 +148,8 @@ export default function ListsScreen() {
   };
 
   // Submitting a new name asks first: "This list will be changed. Tap
-  // Confirm to save, or Cancel to go back." Cancel leaves the rename form
-  // open so the user can keep editing. An empty or unchanged name just
+  // Confirm to save, or Go back to keep editing." Go back leaves the rename
+  // form open so the user can keep editing. An empty or unchanged name just
   // closes the form with no dialog.
   const requestCommitRename = () => {
     if (!editingId) return;
@@ -158,7 +170,7 @@ export default function ListsScreen() {
       undefined,
       [
         {
-          text: t(lang, "cancel"),
+          text: t(lang, "goBack"),
           style: "cancel",
           onPress: () => {
             renameConfirmOpen.current = false;
@@ -285,7 +297,7 @@ export default function ListsScreen() {
         </View>
       ))}
       </ScrollView>
-      <BottomSheetModal visible={listModalOpen} onClose={() => setListModalOpen(false)}>
+      <BottomSheetModal visible={listModalOpen} onClose={askCloseListModal}>
         <Text className="text-lg font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-3">
           {t(lang, "addList")}
         </Text>

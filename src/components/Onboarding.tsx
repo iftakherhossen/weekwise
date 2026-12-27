@@ -99,9 +99,12 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
           <AnimatedChevron open={countryPickerOpen} size={16} color="#386641" darkColor="#A8BFA5" />
         </Pressable>
 
-        <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">
-          {t(lang, "onboardingNickname")}
-        </Text>
+        <View className="flex-row items-baseline mb-2">
+          <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3]">
+            {t(lang, "onboardingNickname")}
+          </Text>
+          <Text className="text-base font-nunito-semibold text-[#C0392B] dark:text-[#E57373]"> *</Text>
+        </View>
         <TextInput
           value={nickname}
           onChangeText={setNickname}

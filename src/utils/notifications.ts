@@ -170,10 +170,11 @@ async function scheduleTaskReminders(tasks: Task[], profile: ProfileSettings, la
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at },
     });
     // The same reminder also appears in the inbox (Part A). One entry per
-    // time slot per day, so re-scheduling refreshes it instead of
-    // duplicating it.
+    // task per day — if two time slots pick the same task, the second
+    // refreshes the first entry instead of adding a look-alike duplicate.
+    // (The push banner still fires at each scheduled time.)
     const day = localDate(at);
-    await recordReminderInbox(`reminder-nudge-${day}-${hour}`, t(lang, "notifTitle"), body, at);
+    await recordReminderInbox(`reminder-nudge-${day}-${task.id}`, t(lang, "notifTitle"), body, at);
   }
 }
 

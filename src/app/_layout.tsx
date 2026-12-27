@@ -18,13 +18,11 @@ import { setupNotificationHandler } from '@/utils/notifications';
 SplashScreen.preventAutoHideAsync();
 
 // The root layout — providers, fonts, theme, splash and first-run
-// onboarding. The navigator here is a Stack with two screens, which
+// onboarding. The navigator here is a Stack with one screen, which
 // it picks up from the files in this folder: the (tabs) group (the
-// four tabs with the custom tab bar) and task/[id] (the task detail
-// page, opened from a task row). The tab bar lives inside the (tabs)
-// group, so the task detail opens above the tabs with its own
-// "← Back" button — the tabs cannot host it, because in expo-router
-// v6 a tab navigator redirects away from any route that has no tab.
+// four tabs with the custom tab bar). The task detail is a bottom-sheet
+// modal (TaskDetailModal) opened from a task row, not a route — so the
+// Stack holds only the tabs.
 export default function RootLayout() {
   const { colorScheme, setColorScheme } = useColorScheme();
   // First-run onboarding: null while still checking, true when the user

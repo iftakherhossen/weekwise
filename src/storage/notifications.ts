@@ -18,13 +18,69 @@ export interface AppNotification {
 
 export const NOTIFICATIONS_KEY = "weekwise.notifications.v1";
 
+// Listeners notified whenever the inbox is saved — so the tab bar's unread
+// dot can update the moment a notification is read, added or deleted,
+// without waiting for a navigation change.
+const changeListeners = new Set<() => void>();
+
+export function subscribeToNotifications(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
+}
+
+function notifyNotificationsChanged(): void {
+  changeListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // A broken listener must not break the save.
+    }
+  });
+}
+
+// Local date (YYYY-MM-DD) of an ISO timestamp, in the user's timezone.
+function localDayOf(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+// Drop exact duplicates: entries with the same title, message and type on
+// the same local day are the same reminder shown twice (e.g. a task nudge
+// that was recorded once per time slot). Keep the newest one (latest
+// createdAt). Entries that differ in task, day or type are genuinely
+// different and are all kept.
+function dedupeNotifications(list: AppNotification[]): AppNotification[] {
+  const seen = new Map<string, AppNotification>();
+  const sorted = [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  for (const item of sorted) {
+    const key = `${item.type}|${localDayOf(item.createdAt)}|${item.title}|${item.message}`;
+    if (!seen.has(key)) seen.set(key, item);
+  }
+  const keep = new Set([...seen.values()].map((item) => item.id));
+  return list.filter((item) => keep.has(item.id));
+}
+
 export async function loadNotifications(): Promise<AppNotification[]> {
   try {
     const raw = await AsyncStorage.getItem(NOTIFICATIONS_KEY);
     const list = raw ? (JSON.parse(raw) as AppNotification[]) : [];
     // Notifications saved before the read flag existed have no read
     // field — treat them as unread.
-    return list.map((item) => ({ ...item, read: item.read ?? false }));
+    const withRead = list.map((item) => ({ ...item, read: item.read ?? false }));
+    // Drop exact duplicates (the same reminder recorded twice) and save
+    // the cleaned list back, so a duplicate already on the phone is gone
+    // for good after the first load.
+    const deduped = dedupeNotifications(withRead);
+    if (deduped.length < withRead.length) {
+      await saveNotifications(deduped);
+    }
+    return deduped;
   } catch {
     return [];
   }
@@ -33,6 +89,7 @@ export async function loadNotifications(): Promise<AppNotification[]> {
 export async function saveNotifications(list: AppNotification[]): Promise<void> {
   try {
     await AsyncStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(list));
+    notifyNotificationsChanged();
   } catch {
     // Ignore — the inbox just won't persist.
   }
@@ -94,6 +151,23 @@ export async function markNotificationRead(id: string): Promise<void> {
   const list = await loadNotifications();
   const next = list.map((item) => (item.id === id ? { ...item, read: true } : item));
   await saveNotifications(next);
+}
+
+// Delete the notifications with the given ids (selection-mode Delete).
+export async function deleteNotifications(ids: string[]): Promise<void> {
+  const list = await loadNotifications();
+  const remove = new Set(ids);
+  await saveNotifications(list.filter((item) => !remove.has(item.id)));
+}
+
+// Mark the notifications with the given ids as read (selection-mode
+// Mark as read). One load + one save for the whole batch.
+export async function markNotificationsRead(ids: string[]): Promise<void> {
+  const list = await loadNotifications();
+  const mark = new Set(ids);
+  await saveNotifications(
+    list.map((item) => (mark.has(item.id) ? { ...item, read: true } : item))
+  );
 }
 
 // Seed the welcome notification the first time the user joins — when

@@ -38,4 +38,9 @@ export interface Task {
   priority?: number;
   remindTime?: string;
   createdAt: string;
+  // ISO timestamp of the last change to this task. Optional: tasks saved
+  // before this field existed have none until they are next updated
+  // (loadTasks backfills it from createdAt, so the modal always has a
+  // sensible value).
+  updatedAt?: string;
 }

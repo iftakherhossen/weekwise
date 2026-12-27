@@ -12,7 +12,6 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useColorScheme } from "nativewind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getLanguage, LANGUAGES, localeFor, setLanguage, t, useLanguage, type StringKey } from "../../../i18n/strings";
-import BirthdayCalendar from "../../../components/BirthdayCalendar";
 import BottomSheetModal from "../../../components/BottomSheetModal";
 import CountryPicker from "../../../components/CountryPicker";
 import { AnimatedChevron, PopIcon, PressIcon } from "../../../components/AnimatedGlyph";
@@ -95,7 +94,9 @@ function SettingsDropdown({
       return;
     }
     anchorRef.current?.measure((_x, _y, _w, height, _pageX, pageY) => {
-      const menuHeight = options.length * 50;
+      // The menu is scrollable and capped at 240px, so it never needs
+      // more than 240px even with many options.
+      const menuHeight = Math.min(options.length * 50, 240);
       const spaceBelow = windowHeight - (pageY + height);
       setOpenUp(spaceBelow < menuHeight + 8);
     });
@@ -113,7 +114,10 @@ function SettingsDropdown({
         <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A8BFA5" />
       </Pressable>
       {open ? (
-        <View
+        <ScrollView
+          style={{ maxHeight: 240 }}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
           className={`absolute left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl overflow-hidden ${
             openUp ? "bottom-full mb-2" : "top-full mt-2"
           }`}
@@ -143,7 +147,7 @@ function SettingsDropdown({
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       ) : null}
     </View>
   );
@@ -155,7 +159,6 @@ export default function SettingsScreen() {
   const [profile, setProfile] = useState<ProfileSettings>(DEFAULT_PROFILE);
   const [loaded, setLoaded] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [birthdaySheetOpen, setBirthdaySheetOpen] = useState(false);
   const [countryPickerOpen, setCountryPickerOpen] = useState(false);
   // Which tone picker sheet is open (timer sound / notification sound).
   const [toneSheetOpen, setToneSheetOpen] = useState(false);
@@ -327,7 +330,6 @@ export default function SettingsScreen() {
   const resetUiState = useCallback(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     setSettingsMenu(null);
-    setBirthdaySheetOpen(false);
     setCountryPickerOpen(false);
     setWeekPickerOpen(false);
     setToneSheetOpen(false);
@@ -410,8 +412,6 @@ export default function SettingsScreen() {
       message = changedMessage("fullName", profile.fullName);
     } else if (prev.nickname !== profile.nickname) {
       message = changedMessage("nickname", profile.nickname);
-    } else if (prev.birthday !== profile.birthday) {
-      message = changedMessage("birthday", formatBirthday(profile.birthday));
     } else if (prev.startDay !== profile.startDay) {
       message = changedMessage("weekStart", startDayLabel(profile.startDay));
     } else if (prev.weekend !== profile.weekend || !sameDays(prev.weekendCustomDays, profile.weekendCustomDays)) {
@@ -698,19 +698,6 @@ export default function SettingsScreen() {
     saveCustomLead(customAmount, unit);
   };
 
-  // Birthday shown on the button as a short local date, or the raw stored
-  // text when it is not a YYYY-MM-DD date.
-  const formatBirthday = (iso: string) => {
-    if (!iso) return t(lang, "selectBirthday");
-    const parts = iso.split("-").map((x) => parseInt(x, 10));
-    if (parts.length === 3 && parts.every((x) => !Number.isNaN(x))) {
-      const d = new Date(parts[0], parts[1] - 1, parts[2]);
-      return d.toLocaleDateString(localeFor(lang), { day: "numeric", month: "short", year: "numeric" });
-    }
-    return iso;
-  };
-  const birthdayLabel = formatBirthday(profile.birthday);
-
   const startDayLabel = (value: StartDay) =>
     value === "mon" ? t(lang, "monday") : value === "sun" ? t(lang, "sunday") : t(lang, "saturday");
 
@@ -793,19 +780,6 @@ export default function SettingsScreen() {
     </Pressable>
   );
 
-  const detailInput = (label: string, value: string, onChange: (v: string) => void) => (
-    <View className="mb-2">
-      <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] mb-1">{label}</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder={t(lang, "notSet")}
-        placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
-        className="bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 h-12 text-base border border-[#A7C957] dark:border-[#2A4A2C] text-[#1B2A1D] dark:text-[#F2EDE3]"
-      />
-    </View>
-  );
-
   return (
     <View
       className="flex-1 bg-[#F2E8CF] dark:bg-[#0F1E12]"
@@ -822,21 +796,6 @@ export default function SettingsScreen() {
         <Text className="text-base text-[#386641] dark:text-[#A8BFA5]">← {t(lang, "back")}</Text>
       </Pressable>
       <Text className={`${resp.titleClass} font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3] mb-4`}>{t(lang, "settings")}</Text>
-
-      <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">{t(lang, "personalInformation")}</Text>
-      <View className="bg-[#FAF7EC] dark:bg-[#1C3320] dark:border dark:border-[#2A4A2C] rounded-2xl px-4 py-3 mb-4">
-        {detailInput(t(lang, "fullName"), profile.fullName, (v) => updateProfile({ fullName: v }))}
-        {detailInput(t(lang, "nickname"), profile.nickname, (v) => updateProfile({ nickname: v }))}
-        <View className="mb-2">
-          <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] mb-1">{t(lang, "birthday")}</Text>
-          <Pressable
-            onPress={() => setBirthdaySheetOpen(true)}
-            className="bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 h-12 justify-center border border-[#A7C957] dark:border-[#2A4A2C]"
-          >
-            <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{birthdayLabel}</Text>
-          </Pressable>
-        </View>
-      </View>
 
       <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">{t(lang, "appSettings")}</Text>
       <View className="bg-[#FAF7EC] dark:bg-[#1C3320] dark:border dark:border-[#2A4A2C] rounded-2xl px-4 py-3 mb-4">
@@ -956,38 +915,11 @@ export default function SettingsScreen() {
             </View>
           ) : null}
         </View>
-        <View className="border-t border-[#A7C957] dark:border-[#2A4A2C] my-3" />
-        {/* Timer sound: one line with an on/off toggle. When it is on, the
-            tone picker below appears; when it is off, the timer plays no
-            tone when it finishes. */}
-        <View className="flex-row items-center justify-between py-1 mb-2">
-          <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{t(lang, "timerSound")}</Text>
-          <Switch
-            value={profile.timerSoundOn ?? true}
-            onValueChange={(v) => updateProfile({ timerSoundOn: v })}
-            trackColor={{ false: "#A7C957", true: "#386641" }}
-            thumbColor="#F2E8CF"
-            ios_backgroundColor="#A7C957"
-          />
-        </View>
-        {(profile.timerSoundOn ?? true) ? (
-          <View className="mb-3">
-            <Pressable
-              onPress={() => setToneSheetOpen(true)}
-              className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl px-4 h-12"
-            >
-              <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]" numberOfLines={1}>
-                {toneName(profile.timerSound ?? "tone-01")}
-              </Text>
-              <AnimatedChevron open={toneSheetOpen} size={16} color="#386641" darkColor="#A8BFA5" />
-            </Pressable>
-          </View>
-        ) : null}
       </View>
 
       <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">{t(lang, "notifications")}</Text>
       <View className="bg-[#FAF7EC] dark:bg-[#1C3320] dark:border dark:border-[#2A4A2C] rounded-2xl px-4 py-3 mb-4">
-        <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">
+        <Text className="text-base font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">
           {t(lang, "taskReminders")}
         </Text>
         <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">{t(lang, "remindersPerDay")}</Text>
@@ -1023,7 +955,7 @@ export default function SettingsScreen() {
 
         <View className="border-t border-[#A7C957] dark:border-[#2A4A2C] my-3" />
 
-        <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">
+        <Text className="text-base font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">
           {t(lang, "meetingReminders")}
         </Text>
         <View className="flex-row items-center justify-between py-1 mb-2">
@@ -1082,7 +1014,7 @@ export default function SettingsScreen() {
 
         <View className="border-t border-[#A7C957] dark:border-[#2A4A2C] my-3" />
 
-        <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">
+        <Text className="text-base font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">
           {t(lang, "notificationSound")}
         </Text>
         <View className="mb-2">
@@ -1097,6 +1029,35 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
         <Text className="text-sm text-gray-500 dark:text-[#A8BFA5]">{t(lang, "notifSoundDevBuild")}</Text>
+
+        <View className="border-t border-[#A7C957] dark:border-[#2A4A2C] my-3" />
+
+        {/* Timer sound: one line with an on/off toggle. When it is on, the
+            tone picker below appears; when it is off, the timer plays no
+            tone when it finishes. */}
+        <View className="flex-row items-center justify-between py-1 mb-2">
+          <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3]">{t(lang, "timerSound")}</Text>
+          <Switch
+            value={profile.timerSoundOn ?? true}
+            onValueChange={(v) => updateProfile({ timerSoundOn: v })}
+            trackColor={{ false: "#A7C957", true: "#386641" }}
+            thumbColor="#F2E8CF"
+            ios_backgroundColor="#A7C957"
+          />
+        </View>
+        {(profile.timerSoundOn ?? true) ? (
+          <View className="mb-3">
+            <Pressable
+              onPress={() => setToneSheetOpen(true)}
+              className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl px-4 h-12"
+            >
+              <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]" numberOfLines={1}>
+                {toneName(profile.timerSound ?? "tone-01")}
+              </Text>
+              <AnimatedChevron open={toneSheetOpen} size={16} color="#386641" darkColor="#A8BFA5" />
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       <Text className="text-base font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">{t(lang, "backup")}</Text>
@@ -1190,16 +1151,6 @@ export default function SettingsScreen() {
           <Text className="text-red-600 font-nunito-semibold">{t(lang, "resetApp")}</Text>
         </Pressable>
       </View>
-      <BirthdayCalendar
-        visible={birthdaySheetOpen}
-        selected={profile.birthday}
-        lang={lang}
-        onClose={() => setBirthdaySheetOpen(false)}
-        onSelect={(iso) => {
-          updateProfile({ birthday: iso });
-          setBirthdaySheetOpen(false);
-        }}
-      />
       <CountryPicker
         visible={countryPickerOpen}
         selected={profile.country ?? ""}

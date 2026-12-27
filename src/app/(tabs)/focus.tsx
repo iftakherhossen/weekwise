@@ -131,7 +131,12 @@ function ModeDropdown({
         <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A8BFA5" />
       </Pressable>
       {open ? (
-        <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
+        <ScrollView
+          style={{ maxHeight: 240 }}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+          className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden"
+        >
           {options.map((option, i) => {
             const isSelected = option.id === selectedId;
             return (
@@ -157,7 +162,7 @@ function ModeDropdown({
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       ) : null}
     </View>
   );

@@ -1,15 +1,14 @@
 import { memo } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
-import { localeFor, t, useLanguage } from "../i18n/strings";
+import { Pressable, Text, View } from "react-native";
+import { localeFor, useLanguage } from "../i18n/strings";
 import type { Language } from "../storage/settings";
 import type { Task } from "../types";
-import { PopIcon, PressIcon } from "./AnimatedGlyph";
+import { PopIcon } from "./AnimatedGlyph";
 
 interface TaskRowProps {
   task: Task;
   groupName?: string;
   onToggle: (id: string) => void;
-  onDelete: (id: string) => void;
   onOpen: (id: string) => void;
   // Past weeks are a record: shown but not ticked, edited or deleted.
   readOnly?: boolean;
@@ -24,19 +23,8 @@ const formatDeadline = (deadline: string, lang: Language): string => {
 
 // Memoized: a row only re-renders when its own task or props change, so
 // ticking one task doesn't re-render every row in the list.
-function TaskRow({ task, groupName, onToggle, onDelete, onOpen, readOnly }: TaskRowProps) {
+function TaskRow({ task, groupName, onToggle, onOpen, readOnly }: TaskRowProps) {
   const lang = useLanguage();
-
-  const confirmDelete = () => {
-    Alert.alert(
-      t(lang, "deleteTaskTitle"),
-      t(lang, "deleteTaskBody").replace("{title}", task.title),
-      [
-        { text: t(lang, "cancel"), style: "cancel" },
-        { text: t(lang, "delete"), style: "destructive", onPress: () => onDelete(task.id) },
-      ]
-    );
-  };
 
   const deadline = task.deadline ? formatDeadline(task.deadline, lang) : null;
   const when = [task.day, task.time, deadline].filter(Boolean).join(" • ");
@@ -52,7 +40,9 @@ function TaskRow({ task, groupName, onToggle, onDelete, onOpen, readOnly }: Task
       <Text
         className={`text-base ${
           task.done
-            ? "line-through text-[#386641] dark:text-[#A8BFA5]"
+            ? // Done: greyed out (muted grey in light mode, dimmed sage in
+              // dark mode) plus the strikethrough — see the faded row below.
+              "line-through text-gray-400 dark:text-[#7A8F78]"
             : "text-[#1B2A1D] dark:text-[#F2EDE3]"
         }`}
       >
@@ -83,22 +73,18 @@ function TaskRow({ task, groupName, onToggle, onDelete, onOpen, readOnly }: Task
         </Pressable>
       )}
       {readOnly ? (
-        <View className="flex-1">{titleContent}</View>
+        // Done: the text side of the row fades (opacity-60) so a done task
+        // reads as muted at a glance. The checkbox above is NOT faded —
+        // it stays full-strength so the tick is still obvious.
+        <View className={`flex-1 ${task.done ? "opacity-60" : ""}`}>{titleContent}</View>
       ) : (
-        <Pressable onPress={() => onOpen(task.id)} className="flex-1">
+        <Pressable onPress={() => onOpen(task.id)} className={`flex-1 ${task.done ? "opacity-60" : ""}`}>
           {titleContent}
         </Pressable>
       )}
-      {readOnly ? null : (
-        <PressIcon
-          name="close"
-          onPress={confirmDelete}
-          size={18}
-          color="#386641"
-          darkColor="#A8BFA5"
-          pressableClassName="ml-2 px-2 py-1"
-        />
-      )}
+      {/* No delete button on the row: delete and edit live in the task
+          detail modal (three-dot menu), so a task must be opened to
+          change or delete it. */}
     </View>
   );
 }
