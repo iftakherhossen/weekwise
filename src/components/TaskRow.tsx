@@ -43,8 +43,8 @@ function TaskRow({ task, groupName, onToggle, onDelete, onOpen, readOnly }: Task
 
   const circleClass = `w-6 h-6 rounded-full border-2 mr-3 items-center justify-center ${
     task.done
-      ? "bg-[#386641] border-[#386641] dark:bg-[#A7C957] dark:border-[#A7C957]"
-      : "border-[#386641] dark:border-[#A7C957]"
+      ? "bg-[#386641] border-[#386641] dark:bg-[#A8BFA5] dark:border-[#A8BFA5]"
+      : "border-[#386641] dark:border-[#A8BFA5]"
   }`;
 
   const titleContent = (
@@ -52,33 +52,33 @@ function TaskRow({ task, groupName, onToggle, onDelete, onOpen, readOnly }: Task
       <Text
         className={`text-base ${
           task.done
-            ? "line-through text-[#386641] dark:text-[#A7C957]"
-            : "text-[#1B2A1D] dark:text-[#F2E8CF]"
+            ? "line-through text-[#386641] dark:text-[#A8BFA5]"
+            : "text-[#1B2A1D] dark:text-[#F2EDE3]"
         }`}
       >
         {task.title}
       </Text>
       {groupName ? (
-        <Text className="text-xs text-gray-500 dark:text-[#A7C957]">{groupName}</Text>
+        <Text className="text-xs text-gray-500 dark:text-[#A8BFA5]">{groupName}</Text>
       ) : null}
       {when ? (
-        <Text className="text-sm text-gray-500 dark:text-[#A7C957]">{when}</Text>
+        <Text className="text-sm text-gray-500 dark:text-[#A8BFA5]">{when}</Text>
       ) : null}
     </>
   );
 
   return (
-    <View className="flex-row items-center bg-white dark:bg-[#386641] border border-[#E8DFC8] dark:border-[#6A994E] rounded-2xl px-4 py-3 mb-2">
+    <View className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#E8DFC8] dark:border-[#2A4A2C] rounded-2xl px-4 py-3 mb-2">
       {readOnly ? (
         <View className={circleClass}>
           {task.done ? (
-            <PopIcon name="check" popKey={task.done} size={12} color="#FFFFFF" darkColor="#1B2A1D" />
+            <PopIcon name="check" popKey={task.done} size={12} color="#FFFFFF" darkColor="#0F1E12" />
           ) : null}
         </View>
       ) : (
         <Pressable onPress={() => onToggle(task.id)} className={circleClass}>
           {task.done ? (
-            <PopIcon name="check" popKey={task.done} size={12} color="#FFFFFF" darkColor="#1B2A1D" />
+            <PopIcon name="check" popKey={task.done} size={12} color="#FFFFFF" darkColor="#0F1E12" />
           ) : null}
         </Pressable>
       )}
@@ -95,7 +95,7 @@ function TaskRow({ task, groupName, onToggle, onDelete, onOpen, readOnly }: Task
           onPress={confirmDelete}
           size={18}
           color="#386641"
-          darkColor="#A7C957"
+          darkColor="#A8BFA5"
           pressableClassName="ml-2 px-2 py-1"
         />
       )}

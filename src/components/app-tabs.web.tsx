@@ -29,8 +29,11 @@ export default function AppTabs() {
           <TabTrigger name="lists" href="/lists" asChild>
             <TabButton>{t(lang, 'lists')}</TabButton>
           </TabTrigger>
-          <TabTrigger name="rules" href="/rules" asChild>
-            <TabButton>{t(lang, 'rules')}</TabButton>
+          <TabTrigger name="focus" href="/focus" asChild>
+            <TabButton>{t(lang, 'focus')}</TabButton>
+          </TabTrigger>
+          <TabTrigger name="notifications" href="/notifications" asChild>
+            <TabButton>{t(lang, 'notifications')}</TabButton>
           </TabTrigger>
           <TabTrigger name="profile" href="/profile" asChild>
             <TabButton>{t(lang, 'profile')}</TabButton>

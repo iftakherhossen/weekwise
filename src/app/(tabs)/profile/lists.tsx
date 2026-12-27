@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useColorScheme } from "nativewind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import BottomSheetModal from "../components/BottomSheetModal";
-import { PressIcon } from "../components/AnimatedGlyph";
-import { useToast } from "../components/Toast";
-import { getLanguage, listDisplayName, t, useLanguage } from "../i18n/strings";
-import { DEFAULT_LISTS, loadLists, saveLists } from "../storage/lists";
-import { loadTasks, saveTasks } from "../storage/tasks";
-import type { ListDef } from "../types";
+import { useFocusEffect, useRouter } from "expo-router";
+import BottomSheetModal from "../../../components/BottomSheetModal";
+import { PressIcon } from "../../../components/AnimatedGlyph";
+import { useToast } from "../../../components/Toast";
+import { getLanguage, listDisplayName, t, useLanguage } from "../../../i18n/strings";
+import { DEFAULT_LISTS, loadLists, saveLists } from "../../../storage/lists";
+import { loadTasks, saveTasks } from "../../../storage/tasks";
+import { useResponsive } from "../../../utils/responsive";
+import type { ListDef } from "../../../types";
 
 export default function ListsScreen() {
   const [lists, setLists] = useState<ListDef[]>(DEFAULT_LISTS);
@@ -27,7 +29,14 @@ export default function ListsScreen() {
   const renameDoneRef = useRef(false);
   const { colorScheme } = useColorScheme();
   const insets = useSafeAreaInsets();
+  // Responsive sizing (breakpoints, content width, font sizes) that
+  // re-renders when the window size changes (rotate, fold/unfold).
+  const resp = useResponsive();
+  // Revisiting this page always opens it from the top (see the focus
+  // effect below).
+  const scrollRef = useRef<ScrollView | null>(null);
   const lang = useLanguage();
+  const router = useRouter();
   const { showToast } = useToast();
 
   // Load saved lists once when the screen first opens.
@@ -38,6 +47,14 @@ export default function ListsScreen() {
       setLoaded(true);
     })();
   }, []);
+
+  // Revisiting this page always opens it from the top: the page scrolls
+  // back to the top instead of staying where it was left.
+  useFocusEffect(
+    useCallback(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }, [])
+  );
 
   // Save lists on the phone every time they change (after the first load).
   // A failed save is reported with an error toast.
@@ -205,32 +222,37 @@ export default function ListsScreen() {
   // closes the row goes back to its normal background.
   const rowClassFor = (list: ListDef) =>
     optionsOpen && optionsList?.id === list.id
-      ? "flex-row items-center bg-[#A7C957] dark:bg-[#6A994E] dark:border dark:border-[#A7C957] rounded-2xl px-4 py-3 mb-2"
-      : "flex-row items-center bg-white dark:bg-[#386641] dark:border dark:border-[#6A994E] rounded-2xl px-4 py-3 mb-2";
+      ? "flex-row items-center bg-[#A7C957] dark:bg-[#2A4A2C] dark:border dark:border-[#A8BFA5] rounded-2xl px-4 py-3 mb-2"
+      : "flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] dark:border dark:border-[#2A4A2C] rounded-2xl px-4 py-3 mb-2";
 
   const optionsIndex = optionsList ? lists.findIndex((l) => l.id === optionsList.id) : -1;
 
   return (
     <View
-      className="flex-1 bg-[#F2E8CF] dark:bg-[#1B2A1D]"
+      className="flex-1 bg-[#F2E8CF] dark:bg-[#0F1E12]"
       style={{ paddingTop: Math.max(48, insets.top + 12) }}
     >
       <ScrollView
-        className="flex-1 px-4"
-        contentContainerStyle={{ paddingBottom: 100 }}
+        ref={scrollRef}
+        className={`flex-1 ${resp.padClass}`}
+        style={resp.contentStyle}
+        contentContainerStyle={{ paddingBottom: 24 }}
         removeClippedSubviews
       >
-      <Text className="text-2xl font-bold text-[#1B2A1D] dark:text-[#F2E8CF]">{t(lang, "listsTitle")}</Text>
-      <Text className="text-gray-500 dark:text-[#A7C957] mb-4">{t(lang, "listsSubtitle")}</Text>
+      <Pressable onPress={() => router.back()} className="self-start mb-4">
+        <Text className="text-base text-[#386641] dark:text-[#A8BFA5]">← {t(lang, "back")}</Text>
+      </Pressable>
+      <Text className={`${resp.titleClass} font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3]`}>{t(lang, "listsTitle")}</Text>
+      <Text className="text-gray-500 dark:text-[#A8BFA5] mb-4">{t(lang, "listsSubtitle")}</Text>
 
       <Pressable
         onPress={() => setListModalOpen(true)}
-        className="bg-[#386641] dark:bg-[#A7C957] rounded-2xl py-3 items-center mb-4"
+        className="bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl py-3 items-center mb-4"
       >
-        <Text className="text-white dark:text-[#1B2A1D] font-semibold">{t(lang, "addList")}</Text>
+        <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold">{t(lang, "addList")}</Text>
       </Pressable>
 
-      <Text className="text-lg font-semibold text-[#1B2A1D] dark:text-[#F2E8CF] mb-2">{t(lang, "yourLists")}</Text>
+      <Text className="text-lg font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-2">{t(lang, "yourLists")}</Text>
       {lists.map((list) => (
         <View key={list.id} className={rowClassFor(list)}>
           {editingId === list.id ? (
@@ -240,13 +262,13 @@ export default function ListsScreen() {
               onSubmitEditing={requestCommitRename}
               onBlur={requestCommitRename}
               autoFocus
-              placeholderTextColor={colorScheme === "dark" ? "#A7C957" : "#6A994E"}
-              className="flex-1 text-base py-1 text-[#1B2A1D] dark:text-[#F2E8CF]"
+              placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
+              className="flex-1 text-base py-1 text-[#1B2A1D] dark:text-[#F2EDE3]"
             />
           ) : (
             <View className="flex-1">
-              <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{listDisplayName(list, lang)}</Text>
-              <Text className="text-sm text-gray-500 dark:text-[#A7C957]">
+              <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{listDisplayName(list, lang)}</Text>
+              <Text className="text-sm text-gray-500 dark:text-[#A8BFA5]">
                 {list.kind === "dated" ? t(lang, "dated") : t(lang, "weekTasks")}
               </Text>
             </View>
@@ -256,7 +278,7 @@ export default function ListsScreen() {
             onPress={() => openListOptions(list)}
             size={24}
             color="#1B2A1D"
-            darkColor="#F2E8CF"
+            darkColor="#F2EDE3"
             hitSlop={8}
             pressableClassName="ml-2 px-2 py-1"
           />
@@ -264,7 +286,7 @@ export default function ListsScreen() {
       ))}
       </ScrollView>
       <BottomSheetModal visible={listModalOpen} onClose={() => setListModalOpen(false)}>
-        <Text className="text-lg font-semibold text-[#1B2A1D] dark:text-[#F2E8CF] mb-3">
+        <Text className="text-lg font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3] mb-3">
           {t(lang, "addList")}
         </Text>
         <TextInput
@@ -274,11 +296,11 @@ export default function ListsScreen() {
           onFocus={() => setNameFocused(true)}
           onBlur={() => setNameFocused(false)}
           placeholder={t(lang, "listNamePlaceholder")}
-          placeholderTextColor={colorScheme === "dark" ? "#A7C957" : "#6A994E"}
-          className={`bg-white dark:bg-[#386641] rounded-2xl px-4 h-12 text-base border text-[#1B2A1D] dark:text-[#F2E8CF] ${
+          placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
+          className={`bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 h-12 text-base border text-[#1B2A1D] dark:text-[#F2EDE3] ${
             nameFocused
-              ? "border-[#386641] dark:border-[#A7C957]"
-              : "border-[#A7C957] dark:border-[#6A994E]"
+              ? "border-[#386641] dark:border-[#A8BFA5]"
+              : "border-[#A7C957] dark:border-[#2A4A2C]"
           }`}
         />
         <View className="flex-row gap-2 mt-2 mb-4">
@@ -286,13 +308,13 @@ export default function ListsScreen() {
             onPress={() => setNewKind("week")}
             className={`rounded-full px-4 py-2 border ${
               newKind === "week"
-                ? "bg-[#386641] dark:bg-[#A7C957] border-[#386641] dark:border-[#A7C957]"
-                : "bg-white dark:bg-[#386641] border-[#A7C957] dark:border-[#6A994E]"
+                ? "bg-[#386641] dark:bg-[#A8BFA5] border-[#386641] dark:border-[#A8BFA5]"
+                : "bg-[#FAF7EC] dark:bg-[#1C3320] border-[#A7C957] dark:border-[#2A4A2C]"
             }`}
           >
             <Text
-              className={`font-semibold ${
-                newKind === "week" ? "text-white dark:text-[#1B2A1D]" : "text-[#1B2A1D] dark:text-[#F2E8CF]"
+              className={`font-nunito-semibold ${
+                newKind === "week" ? "text-white dark:text-[#0F1E12]" : "text-[#1B2A1D] dark:text-[#F2EDE3]"
               }`}
             >
               {t(lang, "weekTasks")}
@@ -302,13 +324,13 @@ export default function ListsScreen() {
             onPress={() => setNewKind("dated")}
             className={`rounded-full px-4 py-2 border ${
               newKind === "dated"
-                ? "bg-[#386641] dark:bg-[#A7C957] border-[#386641] dark:border-[#A7C957]"
-                : "bg-white dark:bg-[#386641] border-[#A7C957] dark:border-[#6A994E]"
+                ? "bg-[#386641] dark:bg-[#A8BFA5] border-[#386641] dark:border-[#A8BFA5]"
+                : "bg-[#FAF7EC] dark:bg-[#1C3320] border-[#A7C957] dark:border-[#2A4A2C]"
             }`}
           >
             <Text
-              className={`font-semibold ${
-                newKind === "dated" ? "text-white dark:text-[#1B2A1D]" : "text-[#1B2A1D] dark:text-[#F2E8CF]"
+              className={`font-nunito-semibold ${
+                newKind === "dated" ? "text-white dark:text-[#0F1E12]" : "text-[#1B2A1D] dark:text-[#F2EDE3]"
               }`}
             >
               {t(lang, "dated")}
@@ -317,9 +339,9 @@ export default function ListsScreen() {
         </View>
         <Pressable
           onPress={addList}
-          className="bg-[#386641] dark:bg-[#A7C957] rounded-2xl h-12 items-center justify-center"
+          className="bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl h-12 items-center justify-center"
         >
-          <Text className="text-white dark:text-[#1B2A1D] font-semibold">{t(lang, "add")}</Text>
+          <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold">{t(lang, "add")}</Text>
         </Pressable>
       </BottomSheetModal>
       <BottomSheetModal visible={optionsOpen} onClose={() => setOptionsOpen(false)}>
@@ -327,9 +349,9 @@ export default function ListsScreen() {
           <View>
             <Pressable
               onPress={() => renameFromOptions(optionsList)}
-              className="bg-[#386641] dark:bg-[#A7C957] rounded-2xl py-3 items-center mb-2"
+              className="bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl py-3 items-center mb-2"
             >
-              <Text className="text-white dark:text-[#1B2A1D] font-semibold">{t(lang, "rename")}</Text>
+              <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold">{t(lang, "rename")}</Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -337,9 +359,9 @@ export default function ListsScreen() {
                 setOptionsOpen(false);
                 toggleVisible(l.id);
               }}
-              className="bg-white dark:bg-[#386641] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#6A994E]"
+              className="bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#2A4A2C]"
             >
-              <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">
+              <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] font-nunito-semibold">
                 {optionsList.visible ? t(lang, "turnOff") : t(lang, "turnOn")}
               </Text>
             </Pressable>
@@ -350,9 +372,9 @@ export default function ListsScreen() {
                 moveList(l.id, -1);
               }}
               disabled={optionsIndex === 0}
-              className={`rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#6A994E] bg-white dark:bg-[#386641] ${optionsIndex === 0 ? "opacity-40" : ""}`}
+              className={`rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#2A4A2C] bg-[#FAF7EC] dark:bg-[#1C3320] ${optionsIndex === 0 ? "opacity-40" : ""}`}
             >
-              <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">{t(lang, "moveUp")}</Text>
+              <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] font-nunito-semibold">{t(lang, "moveUp")}</Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -361,9 +383,9 @@ export default function ListsScreen() {
                 moveList(l.id, 1);
               }}
               disabled={optionsIndex === lists.length - 1}
-              className={`rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#6A994E] bg-white dark:bg-[#386641] ${optionsIndex === lists.length - 1 ? "opacity-40" : ""}`}
+              className={`rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#2A4A2C] bg-[#FAF7EC] dark:bg-[#1C3320] ${optionsIndex === lists.length - 1 ? "opacity-40" : ""}`}
             >
-              <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">{t(lang, "moveDown")}</Text>
+              <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] font-nunito-semibold">{t(lang, "moveDown")}</Text>
             </Pressable>
             {optionsIndex !== 0 ? (
               <Pressable
@@ -372,9 +394,9 @@ export default function ListsScreen() {
                   setOptionsOpen(false);
                   moveToTop(l.id);
                 }}
-                className="bg-white dark:bg-[#386641] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#6A994E]"
+                className="bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#2A4A2C]"
               >
-                <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">{t(lang, "moveToTop")}</Text>
+                <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] font-nunito-semibold">{t(lang, "moveToTop")}</Text>
               </Pressable>
             ) : null}
             {optionsIndex !== lists.length - 1 ? (
@@ -384,9 +406,9 @@ export default function ListsScreen() {
                   setOptionsOpen(false);
                   moveToBottom(l.id);
                 }}
-                className="bg-white dark:bg-[#386641] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#6A994E]"
+                className="bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#2A4A2C]"
               >
-                <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">{t(lang, "moveToBottom")}</Text>
+                <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] font-nunito-semibold">{t(lang, "moveToBottom")}</Text>
               </Pressable>
             ) : null}
             <Pressable
@@ -395,9 +417,9 @@ export default function ListsScreen() {
                 setOptionsOpen(false);
                 toggleKind(l.id);
               }}
-              className="bg-white dark:bg-[#386641] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#6A994E]"
+              className="bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl py-3 items-center mb-2 border border-[#A7C957] dark:border-[#2A4A2C]"
             >
-              <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">
+              <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] font-nunito-semibold">
                 {optionsList.kind === "dated" ? t(lang, "changeToWeekTasks") : t(lang, "changeToDated")}
               </Text>
             </Pressable>
@@ -408,9 +430,9 @@ export default function ListsScreen() {
                   setOptionsOpen(false);
                   deleteList(l);
                 }}
-                className="bg-white dark:bg-[#386641] rounded-2xl py-3 items-center border border-[#A7C957] dark:border-[#6A994E]"
+                className="bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl py-3 items-center border border-[#A7C957] dark:border-[#2A4A2C]"
               >
-                <Text className="text-red-500 dark:text-red-400 font-semibold">{t(lang, "delete")}</Text>
+                <Text className="text-red-500 dark:text-red-400 font-nunito-semibold">{t(lang, "delete")}</Text>
               </Pressable>
             ) : null}
           </View>

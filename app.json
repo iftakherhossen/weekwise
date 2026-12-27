@@ -30,9 +30,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#386641",
+          "image": "./assets/splash.png",
+          "imageWidth": 200
         }
       ],
       "expo-sharing",
@@ -40,7 +40,20 @@
         "expo-notifications",
         {
           "icon": "./assets/images/icon.png",
-          "color": "#386641"
+          "color": "#386641",
+          "sounds": [
+            "./assets/sounds/timer-done.wav",
+            "./assets/sounds/tone-01.wav",
+            "./assets/sounds/tone-02.wav",
+            "./assets/sounds/tone-03.wav",
+            "./assets/sounds/tone-04.wav",
+            "./assets/sounds/tone-05.wav",
+            "./assets/sounds/tone-06.wav",
+            "./assets/sounds/tone-07.wav",
+            "./assets/sounds/tone-08.wav",
+            "./assets/sounds/tone-09.wav",
+            "./assets/sounds/tone-10.wav"
+          ]
         }
       ],
       "expo-audio",

@@ -1,4 +1,4 @@
-import { perfectStreak, type WeekResult } from "../storage/weekHistory";
+import { perfectStreak, weekDayLeaders, type WeekResult } from "../storage/weekHistory";
 import type { Rule, Task } from "../types";
 
 export interface WeeklySummary {
@@ -8,12 +8,12 @@ export interface WeeklySummary {
   prioritiesTotal: number;
   busiestDay: string | null; // English day abbrev, e.g. "Sat"
   laziestDay: string | null;
+  busiestDays: string[]; // all days tied for busiest this week (English abbrevs)
+  laziestDays: string[]; // all days tied for laziest this week
   perfect: boolean;
   rewardsEarned: number;
   noteKey: "notePerfect" | "noteGood" | "noteSome" | "noteStart";
 }
-
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function buildWeeklySummary(tasks: Task[], rules: Rule[], history: WeekResult[]): WeeklySummary {
   const done = tasks.filter((t) => t.done).length;
@@ -21,12 +21,9 @@ export function buildWeeklySummary(tasks: Task[], rules: Rule[], history: WeekRe
   const priorities = tasks.filter((t) => t.list === "priority");
   const prioritiesDone = priorities.filter((t) => t.done).length;
 
-  const perDay = DAYS.map((day) => ({
-    day,
-    count: tasks.filter((t) => t.done && t.completedDay === day).length,
-  }));
-  const busiest = perDay.reduce((a, b) => (b.count > a.count ? b : a), perDay[0]);
-  const laziest = perDay.reduce((a, b) => (b.count < a.count ? b : a), perDay[0]);
+  // All days tied for busiest / laziest this week (Mon–Sun order).
+  // The counts are the array lengths; the single day is the first tied day.
+  const leaders = weekDayLeaders(tasks);
 
   const perfect = total > 0 && done === total;
   const streak = perfectStreak(history);
@@ -48,8 +45,10 @@ export function buildWeeklySummary(tasks: Task[], rules: Rule[], history: WeekRe
     total,
     prioritiesDone,
     prioritiesTotal: priorities.length,
-    busiestDay: busiest.count > 0 ? busiest.day : null,
-    laziestDay: busiest.count === 0 ? null : laziest.day,
+    busiestDay: leaders.busiest[0] ?? null,
+    laziestDay: leaders.laziest[0] ?? null,
+    busiestDays: leaders.busiest,
+    laziestDays: leaders.laziest,
     perfect,
     rewardsEarned,
     noteKey,

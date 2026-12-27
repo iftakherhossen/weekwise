@@ -1,23 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Animated, Pressable, SectionList, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useColorScheme } from "nativewind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import BarChart from "../components/BarChart";
-import BottomSheetModal from "../components/BottomSheetModal";
-import QuickAddTask from "../components/QuickAddTask";
-import TaskRow from "../components/TaskRow";
-import { AnimatedChevron, AppIcon, PopIcon, PressIcon, usePressScale } from "../components/AnimatedGlyph";
-import { useToast } from "../components/Toast";
-import { dayShort, getLanguage, listDisplayName, localeFor, t, useLanguage } from "../i18n/strings";
-import { DEFAULT_LISTS, loadLists } from "../storage/lists";
-import { DEFAULT_PROFILE, loadProfile, type Language, type StartDay, type WeekendOption } from "../storage/settings";
-import { loadTasks, saveTasks } from "../storage/tasks";
-import { loadWeekArchive, weekEndISO, type ArchivedWeek } from "../storage/weekArchive";
-import { isoWeekNumber, rolloverTasksIfNeeded, taskWeek, weekStartISO } from "../storage/weekHistory";
-import { rescheduleReminders } from "../utils/notifications";
-import { formatWeekRange } from "../utils/weekPdf";
-import type { ListDef, Task, TaskList } from "../types";
+import BarChart from "../../components/BarChart";
+import BottomSheetModal from "../../components/BottomSheetModal";
+import QuickAddTask from "../../components/QuickAddTask";
+import TaskRow from "../../components/TaskRow";
+import { AnimatedChevron, AppIcon, PopIcon, PressIcon, usePressScale } from "../../components/AnimatedGlyph";
+import { useToast } from "../../components/Toast";
+import { dayShort, getLanguage, listDisplayName, localeFor, t, useLanguage } from "../../i18n/strings";
+import { DEFAULT_LISTS, loadLists } from "../../storage/lists";
+import { DEFAULT_PROFILE, loadProfile, type Language, type StartDay, type WeekendOption } from "../../storage/settings";
+import { loadTasks, saveTasks } from "../../storage/tasks";
+import { loadWeekArchive, weekEndISO, type ArchivedWeek } from "../../storage/weekArchive";
+import { loadCongratulations, markCongratulationsShown, type Congratulations } from "../../storage/congratulations";
+import { isoWeekNumber, rolloverTasksIfNeeded, taskWeek, weekStartISO } from "../../storage/weekHistory";
+import { rescheduleReminders } from "../../utils/notifications";
+import { useResponsive } from "../../utils/responsive";
+import { formatWeekRange } from "../../utils/weekPdf";
+import type { ListDef, Task, TaskList } from "../../types";
 
 const initialTasks: Task[] = [
   { id: "1", title: "Submit internship application", list: "priority", done: false, completedDay: null, createdAt: "2026-12-26" },
@@ -69,15 +71,15 @@ function SearchDropdown({
     <View className="relative flex-1">
       <Pressable
         onPress={onToggle}
-        className="flex-row items-center bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl px-4 h-12"
+        className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl px-4 h-12"
       >
-        <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2E8CF]" numberOfLines={1}>
+        <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]" numberOfLines={1}>
           {label}: {valueLabel}
         </Text>
-        <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A7C957" />
+        <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A8BFA5" />
       </Pressable>
       {open ? (
-        <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl mt-2 overflow-hidden">
+        <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
           {options.map((option, i) => {
             const isSelected = option.id === selectedId;
             return (
@@ -85,21 +87,21 @@ function SearchDropdown({
                 key={option.id}
                 onPress={() => onSelect(option.id)}
                 className={`flex-row items-center px-4 py-3 ${
-                  i < options.length - 1 ? "border-b border-gray-100 dark:border-[#6A994E]" : ""
+                  i < options.length - 1 ? "border-b border-gray-100 dark:border-[#2A4A2C]" : ""
                 }`}
               >
                 <View
                   className={`w-6 h-6 rounded-full border-2 mr-3 items-center justify-center ${
                     isSelected
-                      ? "bg-[#386641] border-[#386641] dark:bg-[#A7C957] dark:border-[#A7C957]"
+                      ? "bg-[#386641] border-[#386641] dark:bg-[#A8BFA5] dark:border-[#A8BFA5]"
                       : "border-[#A7C957]"
                   }`}
                 >
                   {isSelected ? (
-                    <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#1B2A1D" />
+                    <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#0F1E12" />
                   ) : null}
                 </View>
-                <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{option.label}</Text>
+                <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{option.label}</Text>
               </Pressable>
             );
           })}
@@ -125,12 +127,23 @@ export default function HomeScreen() {
   const [greetName, setGreetName] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "search">("add");
+  // The congratulations summary for a week that ended with the first
+  // rule met (0 tasks left) — shown once when the app opens in the new
+  // week, then dismissed.
+  const [congrats, setCongrats] = useState<Congratulations | null>(null);
+  const congratsCheckedRef = useRef(false);
+  // Scroll to the top whenever this tab is revisited (see the focus
+  // effect below) — the list is virtualized, so the ref is a SectionList.
+  const listRef = useRef<SectionList>(null);
   const [searchGroup, setSearchGroup] = useState<string | null>(null);
   const [searchDone, setSearchDone] = useState<"all" | "done" | "todo">("all");
   const [searchSort, setSearchSort] = useState<"newest" | "oldest" | "az">("newest");
   const [searchMenu, setSearchMenu] = useState<"group" | "done" | "sort" | null>(null);
   const { colorScheme } = useColorScheme();
   const insets = useSafeAreaInsets();
+  // Responsive sizing (breakpoints, content width, font sizes) that
+  // re-renders when the window size changes (rotate, fold/unfold).
+  const resp = useResponsive();
   const lang = useLanguage();
   const router = useRouter();
   const { showToast } = useToast();
@@ -168,6 +181,19 @@ export default function HomeScreen() {
     return { tasks: migrated, currentWeekTasks, profile: savedProfile ?? DEFAULT_PROFILE };
   }, []);
 
+  // Show a saved congratulations summary once — the first time the app
+  // opens in a new week after a week ended with the first rule met.
+  // It is marked shown before displaying it, so it never repeats.
+  const checkCongratulations = useCallback(async () => {
+    if (congratsCheckedRef.current) return;
+    congratsCheckedRef.current = true;
+    const saved = await loadCongratulations();
+    const pending = saved.find((c) => !c.shown);
+    if (!pending) return;
+    await markCongratulationsShown(pending.weekStart);
+    setCongrats(pending);
+  }, []);
+
   // Load saved tasks and lists once when the screen first opens.
   useEffect(() => {
     (async () => {
@@ -182,10 +208,23 @@ export default function HomeScreen() {
   // The reminders are re-scheduled from the fresh tasks each time.
   useFocusEffect(
     useCallback(() => {
-      refresh().then(({ currentWeekTasks, profile }) =>
-        rescheduleReminders(currentWeekTasks, profile, lang)
-      );
-    }, [refresh, lang])
+      refresh().then(({ currentWeekTasks, profile }) => {
+        rescheduleReminders(currentWeekTasks, profile, lang);
+        // The refresh may have rolled the week over and saved a
+        // congratulations summary — show it once, if there is one.
+        checkCongratulations();
+      });
+    }, [refresh, lang, checkCongratulations])
+  );
+
+  // Revisiting this tab always opens it from the top: the list scrolls
+  // back to offset 0 instead of staying where it was left. This only
+  // moves the scroll position — the search text and filters are untouched
+  // (search lives in the sheet, not in this list).
+  useFocusEffect(
+    useCallback(() => {
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }, [])
   );
 
   // Save tasks on the phone every time they change (after the first load).
@@ -362,10 +401,11 @@ export default function HomeScreen() {
 
   return (
     <View
-      className="flex-1 bg-[#F2E8CF] dark:bg-[#1B2A1D]"
+      className="flex-1 bg-[#F2E8CF] dark:bg-[#0F1E12]"
       style={{ paddingTop: Math.max(48, insets.top + 12) }}
     >
       <SectionList
+        ref={listRef}
         sections={sections}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
@@ -379,37 +419,37 @@ export default function HomeScreen() {
         )}
         renderSectionHeader={({ section }) => (
           <View>
-            <Text className="text-lg font-semibold mt-4 mb-2 text-[#1B2A1D] dark:text-[#F2E8CF]">
+            <Text className="text-lg font-nunito-semibold mt-4 mb-2 text-[#1B2A1D] dark:text-[#F2EDE3]">
               {listDisplayName(section.list, lang)}
             </Text>
             {section.totalInList === 0 ? (
-              <Text className="text-sm text-gray-500 dark:text-[#A7C957] mb-2">{t(lang, "emptyList")}</Text>
+              <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] mb-2">{t(lang, "emptyList")}</Text>
             ) : null}
           </View>
         )}
         ListHeaderComponent={
           <>
-      <Text className="text-3xl font-bold mt-5 mb-2.5 text-[#1B2A1D] dark:text-[#F2E8CF]">{greeting}</Text>
+      <Text className={`${resp.greetingClass} font-nunito-bold mb-2.5 text-[#1B2A1D] dark:text-[#F2EDE3]`}>{greeting}</Text>
       {/* Week header — title + date on the left, week-nav arrows at the
           right-center. Current week shows "This week" with a "Week N" pill
           badge; other weeks just show "Week N". */}
       <View className="flex-row items-center justify-between mb-4">
         <View className="flex-1">
           <View className="flex-row items-center gap-2">
-            <Text className="text-2xl font-bold text-[#1B2A1D] dark:text-[#F2E8CF]">
+            <Text className={`${resp.titleClass} font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3]`}>
               {isCurrentWeek
                 ? t(lang, "thisWeek")
                 : t(lang, "weekNumber").replace("{n}", String(isoWeekNumber(viewStart)))}
             </Text>
             {isCurrentWeek ? (
-              <View className="rounded-full bg-[#A7C957] dark:bg-[#6A994E] px-2.5 py-1">
-                <Text className="text-xs font-semibold text-[#1B2A1D] dark:text-[#F2E8CF]">
+              <View className="rounded-full bg-[#A7C957] dark:bg-[#2A4A2C] px-2.5 py-1">
+                <Text className="text-xs font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3]">
                   {t(lang, "weekNumber").replace("{n}", String(isoWeekNumber(viewStart)))}
                 </Text>
               </View>
             ) : null}
           </View>
-          <Text className="text-gray-500 dark:text-[#A7C957]">
+          <Text className="text-gray-500 dark:text-[#A8BFA5]">
             {isCurrentWeek
               ? weekDates(lang, startDay)
               : formatWeekRange(viewStart, weekEndISO(viewStart), lang)}
@@ -422,8 +462,8 @@ export default function HomeScreen() {
             disabled={viewIndex <= 0}
             size={18}
             color="#1B2A1D"
-            darkColor="#F2E8CF"
-            pressableClassName={`w-10 h-10 rounded-full border border-[#A7C957] dark:border-[#6A994E] items-center justify-center bg-white dark:bg-[#386641] ${viewIndex <= 0 ? "opacity-40" : ""}`}
+            darkColor="#F2EDE3"
+            pressableClassName={`w-10 h-10 rounded-full border border-[#A7C957] dark:border-[#2A4A2C] items-center justify-center bg-[#FAF7EC] dark:bg-[#1C3320] ${viewIndex <= 0 ? "opacity-40" : ""}`}
           />
           <PressIcon
             name="chevronRight"
@@ -431,25 +471,25 @@ export default function HomeScreen() {
             disabled={viewIndex < 0 || viewIndex >= knownWeeks.length - 1}
             size={18}
             color="#1B2A1D"
-            darkColor="#F2E8CF"
-            pressableClassName={`w-10 h-10 rounded-full border border-[#A7C957] dark:border-[#6A994E] items-center justify-center bg-white dark:bg-[#386641] ${viewIndex < 0 || viewIndex >= knownWeeks.length - 1 ? "opacity-40" : ""}`}
+            darkColor="#F2EDE3"
+            pressableClassName={`w-10 h-10 rounded-full border border-[#A7C957] dark:border-[#2A4A2C] items-center justify-center bg-[#FAF7EC] dark:bg-[#1C3320] ${viewIndex < 0 || viewIndex >= knownWeeks.length - 1 ? "opacity-40" : ""}`}
           />
         </View>
       </View>
       {isReadOnly ? (
-        <Text className="text-sm text-gray-500 dark:text-[#A7C957] mb-2">{t(lang, "viewOnly")}</Text>
+        <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] mb-2">{t(lang, "viewOnly")}</Text>
       ) : null}
 
       <View className="flex-row items-center justify-between mb-1">
-        <Text className="text-[#1B2A1D] dark:text-[#F2E8CF]">{t(lang, "weeklyGoal")}</Text>
-        <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] font-semibold">
+        <Text className="text-[#1B2A1D] dark:text-[#F2EDE3]">{t(lang, "weeklyGoal")}</Text>
+        <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] font-nunito-semibold">
           {doneCount} / {totalCount}
         </Text>
       </View>
-      <View className="h-2 bg-[#A7C957] dark:bg-[#6A994E] rounded-full mb-4 overflow-hidden">
+      <View className="h-2 bg-[#A7C957] dark:bg-[#2A4A2C] rounded-full mb-4 overflow-hidden">
         <View
           style={{ width: `${progress * 100}%` }}
-          className="h-full bg-[#386641] dark:bg-[#A7C957] rounded-full"
+          className="h-full bg-[#386641] dark:bg-[#A8BFA5] rounded-full"
         />
       </View>
 
@@ -462,12 +502,12 @@ export default function HomeScreen() {
           }}
           onPressIn={addPress.onPressIn}
           onPressOut={addPress.onPressOut}
-          className="flex-1 bg-[#386641] dark:bg-[#A7C957] rounded-2xl py-4 items-center justify-center"
+          className="flex-1 bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl py-4 items-center justify-center"
         >
           <Animated.View style={{ transform: [{ scale: addPress.scale }] }}>
-            <AppIcon name="plus" size={24} color="#FFFFFF" darkColor="#1B2A1D" />
+            <AppIcon name="plus" size={24} color="#FFFFFF" darkColor="#0F1E12" />
           </Animated.View>
-          <Text className="text-white dark:text-[#1B2A1D] font-semibold mt-1">{t(lang, "addTask")}</Text>
+          <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold mt-1">{t(lang, "addTask")}</Text>
         </Pressable>
         <Pressable
           onPress={() => {
@@ -476,25 +516,25 @@ export default function HomeScreen() {
           }}
           onPressIn={searchPress.onPressIn}
           onPressOut={searchPress.onPressOut}
-          className="flex-1 bg-[#386641] dark:bg-[#A7C957] rounded-2xl py-4 items-center justify-center"
+          className="flex-1 bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl py-4 items-center justify-center"
         >
           <Animated.View style={{ transform: [{ scale: searchPress.scale }] }}>
-            <AppIcon name="search" size={24} color="#FFFFFF" darkColor="#1B2A1D" />
+            <AppIcon name="search" size={24} color="#FFFFFF" darkColor="#0F1E12" />
           </Animated.View>
-          <Text className="text-white dark:text-[#1B2A1D] font-semibold mt-1">{t(lang, "searchTask")}</Text>
+          <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold mt-1">{t(lang, "searchTask")}</Text>
         </Pressable>
       </View>
       )}
 
-      <Text className="text-lg font-semibold mb-2 text-[#1B2A1D] dark:text-[#F2E8CF]">{t(lang, "doneThisWeek")}</Text>
+      <Text className="text-lg font-nunito-semibold mb-2 text-[#1B2A1D] dark:text-[#F2EDE3]">{t(lang, "doneThisWeek")}</Text>
       <BarChart tasks={pageTasks} selectedDay={selectedDay} onSelectDay={setSelectedDay} weekend={weekend} weekendCustomDays={weekendCustomDays} />
 
       {selectedDay ? (
         <Pressable
           onPress={() => setSelectedDay(null)}
-          className="self-start bg-white dark:bg-[#6A994E] border border-[#A7C957] dark:border-[#6A994E] rounded-full px-3 py-1 mt-3 mb-1"
+          className="self-start bg-[#FAF7EC] dark:bg-[#2A4A2C] border border-[#A7C957] dark:border-[#2A4A2C] rounded-full px-3 py-1 mt-3 mb-1"
         >
-          <Text className="text-[#386641] dark:text-[#F2E8CF]">
+          <Text className="text-[#386641] dark:text-[#F2EDE3]">
             {t(lang, "showingDay").replace("{day}", dayShort(selectedDay, lang))} ✕
           </Text>
         </Pressable>
@@ -503,10 +543,92 @@ export default function HomeScreen() {
         }
         stickySectionHeadersEnabled={false}
         removeClippedSubviews
-        className="flex-1 px-4"
+        className={`flex-1 ${resp.padClass}`}
+        style={resp.contentStyle}
         contentContainerStyle={{ paddingBottom: 24 }}
       />
-      <BottomSheetModal visible={modalOpen} onClose={closeModal} hasDropdown>
+      <BottomSheetModal
+        visible={modalOpen}
+        onClose={closeModal}
+        hasDropdown
+        // The search input + filters are the fixed header: they stay
+        // visible while typing and only the results below scroll, so the
+        // view no longer jumps and hides the input on every keystroke.
+        // The add sheet passes no header, so QuickAddTask is unchanged.
+        header={
+          modalMode === "search" ? (
+            <View>
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoFocus
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
+                placeholder={t(lang, "searchPlaceholder")}
+                placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
+                className={`bg-[#F2E8CF] dark:bg-[#0F1E12] rounded-2xl px-4 py-3 text-base border text-[#1B2A1D] dark:text-[#F2EDE3] ${
+                  searchFocused ? "border-[#386641] dark:border-[#A8BFA5]" : "border-[#A7C957] dark:border-[#2A4A2C]"
+                }`}
+              />
+
+              {/* Filters: Group + Done dropdowns */}
+              <View className="flex-row gap-2 mt-3">
+                <SearchDropdown
+                  label={t(lang, "list")}
+                  valueLabel={searchGroupLabel}
+                  open={searchMenu === "group"}
+                  onToggle={() => setSearchMenu(searchMenu === "group" ? null : "group")}
+                  options={[
+                    { id: "all", label: t(lang, "all") },
+                    ...visibleLists.map((l) => ({ id: l.id, label: listDisplayName(l, lang) })),
+                  ]}
+                  selectedId={searchGroup ?? "all"}
+                  onSelect={(id) => {
+                    setSearchGroup(id === "all" ? null : id);
+                    setSearchMenu(null);
+                  }}
+                />
+                <SearchDropdown
+                  label={t(lang, "status")}
+                  valueLabel={searchDoneLabel}
+                  open={searchMenu === "done"}
+                  onToggle={() => setSearchMenu(searchMenu === "done" ? null : "done")}
+                  options={[
+                    { id: "all", label: t(lang, "all") },
+                    { id: "done", label: t(lang, "done") },
+                    { id: "todo", label: t(lang, "toDo") },
+                  ]}
+                  selectedId={searchDone}
+                  onSelect={(id) => {
+                    setSearchDone(id as "all" | "done" | "todo");
+                    setSearchMenu(null);
+                  }}
+                />
+              </View>
+
+              {/* Sort: Newest first / Oldest first / A–Z */}
+              <View className="flex-row gap-2 mt-2">
+                <SearchDropdown
+                  label={t(lang, "sortBy")}
+                  valueLabel={searchSortLabel}
+                  open={searchMenu === "sort"}
+                  onToggle={() => setSearchMenu(searchMenu === "sort" ? null : "sort")}
+                  options={[
+                    { id: "newest", label: t(lang, "newestFirst") },
+                    { id: "oldest", label: t(lang, "oldestFirst") },
+                    { id: "az", label: t(lang, "alphabetical") },
+                  ]}
+                  selectedId={searchSort}
+                  onSelect={(id) => {
+                    setSearchSort(id as "newest" | "oldest" | "az");
+                    setSearchMenu(null);
+                  }}
+                />
+              </View>
+            </View>
+          ) : undefined
+        }
+      >
         {modalMode === "add" ? (
           <QuickAddTask
             onAdd={addTaskAndClose}
@@ -518,80 +640,12 @@ export default function HomeScreen() {
           />
         ) : (
           <View>
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoFocus
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => setSearchFocused(false)}
-              placeholder={t(lang, "searchPlaceholder")}
-              placeholderTextColor={colorScheme === "dark" ? "#A7C957" : "#6A994E"}
-              className={`bg-[#F2E8CF] dark:bg-[#1B2A1D] rounded-2xl px-4 py-3 text-base border text-[#1B2A1D] dark:text-[#F2E8CF] ${
-                searchFocused ? "border-[#386641] dark:border-[#A7C957]" : "border-[#A7C957] dark:border-[#6A994E]"
-              }`}
-            />
-
-            {/* Filters: Group + Done dropdowns */}
-            <View className="flex-row gap-2 mt-3">
-              <SearchDropdown
-                label={t(lang, "list")}
-                valueLabel={searchGroupLabel}
-                open={searchMenu === "group"}
-                onToggle={() => setSearchMenu(searchMenu === "group" ? null : "group")}
-                options={[
-                  { id: "all", label: t(lang, "all") },
-                  ...visibleLists.map((l) => ({ id: l.id, label: listDisplayName(l, lang) })),
-                ]}
-                selectedId={searchGroup ?? "all"}
-                onSelect={(id) => {
-                  setSearchGroup(id === "all" ? null : id);
-                  setSearchMenu(null);
-                }}
-              />
-              <SearchDropdown
-                label={t(lang, "status")}
-                valueLabel={searchDoneLabel}
-                open={searchMenu === "done"}
-                onToggle={() => setSearchMenu(searchMenu === "done" ? null : "done")}
-                options={[
-                  { id: "all", label: t(lang, "all") },
-                  { id: "done", label: t(lang, "done") },
-                  { id: "todo", label: t(lang, "toDo") },
-                ]}
-                selectedId={searchDone}
-                onSelect={(id) => {
-                  setSearchDone(id as "all" | "done" | "todo");
-                  setSearchMenu(null);
-                }}
-              />
-            </View>
-
-            {/* Sort: Newest first / Oldest first / A–Z */}
-            <View className="flex-row gap-2 mt-2">
-              <SearchDropdown
-                label={t(lang, "sortBy")}
-                valueLabel={searchSortLabel}
-                open={searchMenu === "sort"}
-                onToggle={() => setSearchMenu(searchMenu === "sort" ? null : "sort")}
-                options={[
-                  { id: "newest", label: t(lang, "newestFirst") },
-                  { id: "oldest", label: t(lang, "oldestFirst") },
-                  { id: "az", label: t(lang, "alphabetical") },
-                ]}
-                selectedId={searchSort}
-                onSelect={(id) => {
-                  setSearchSort(id as "newest" | "oldest" | "az");
-                  setSearchMenu(null);
-                }}
-              />
-            </View>
-
             {/* Results: flat list, no grouping — each row shows its group */}
             <View className="mt-3">
               {!query ? (
-                <Text className="text-sm text-gray-500 dark:text-[#A7C957] text-center mt-2">{t(lang, "searchHint")}</Text>
+                <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] text-center mt-2">{t(lang, "searchHint")}</Text>
               ) : searchResults.length === 0 ? (
-                <Text className="text-sm text-gray-500 dark:text-[#A7C957] text-center mt-2">
+                <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] text-center mt-2">
                   {t(lang, "noMatch").replace("{query}", searchQuery)}
                 </Text>
               ) : (
@@ -612,6 +666,34 @@ export default function HomeScreen() {
             </View>
           </View>
         )}
+      </BottomSheetModal>
+      {/* Congratulations summary — shown once when a week ends with the
+          first rule met (0 tasks left). */}
+      <BottomSheetModal visible={congrats !== null} onClose={() => setCongrats(null)}>
+        {congrats ? (
+          <View className="items-center px-2 pb-2">
+            <Text className="text-2xl font-nunito-bold text-[#386641] dark:text-[#A7C957] text-center">
+              {t(lang, "congratsTitle")}
+            </Text>
+            <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3] text-center mt-2">
+              {t(lang, "congratsMessage")}
+            </Text>
+            <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3] text-center mt-3">
+              {t(lang, "ofDone").replace("{done}", String(congrats.done)).replace("{total}", String(congrats.total))}
+            </Text>
+            {congrats.perfect ? (
+              <Text className="text-sm text-[#386641] dark:text-[#A7C957] mt-1">{t(lang, "summaryPerfect")}</Text>
+            ) : null}
+            {congrats.rewardText ? (
+              <Text className="text-base font-nunito-semibold text-[#386641] dark:text-[#A7C957] text-center mt-3">
+                {congrats.rewardText}
+              </Text>
+            ) : null}
+            <Pressable onPress={() => setCongrats(null)} className="bg-[#386641] rounded-full px-6 py-3 mt-5">
+              <Text className="text-white text-base font-nunito-semibold">{t(lang, "done")}</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </BottomSheetModal>
     </View>
   );

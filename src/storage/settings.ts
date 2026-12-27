@@ -1,10 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const THEME_KEY = "weekwise.theme";
-const LANGUAGE_KEY = "weekwise.language";
+export const THEME_KEY = "weekwise.theme";
+export const LANGUAGE_KEY = "weekwise.language";
 export const PROFILE_KEY = "weekwise.profile.v1";
 
-export type ThemeChoice = "light" | "dark";
+export type ThemeChoice = "light" | "dark" | "automatic";
 export type Language = "en" | "bn" | "fi";
 export type StartDay = "mon" | "sun" | "sat";
 export type WeekendOption = "sat-sun" | "fri-sat" | "fri" | "custom";
@@ -23,8 +23,26 @@ export interface ProfileSettings {
   notifType: NotifType;
   meetingReminders: boolean;
   meetingMinutesBefore: number;
+  // The timer alarm tone the Focus timer plays when a timer finishes:
+  // "default" is the original beep (timer-done.wav), "tone-01" ..
+  // "tone-10" are the bundled tones in assets/sounds/. The default tone
+  // is "tone-01" (Classic alarm).
+  timerSound: string;
+  // The timer sound on/off toggle (Settings → Timer sound). When off, the
+  // timer plays no tone when it finishes — the notification + vibration
+  // still fire as the alert.
+  timerSoundOn: boolean;
+  // The notification sound for reminders and the timer-finished alert:
+  // one of the bundled tones ("default" is the original beep,
+  // "tone-01" .. "tone-10"). Only takes effect in a development build —
+  // in Expo Go the phone's default notification sound plays instead.
+  notificationSound: string;
   backupGoogle: boolean;
   backupIcloud: boolean;
+  // ISO country code (e.g. "BD", "FI"), or "" when not set yet. Picking a
+  // country sets startDay + weekend from it; the manual pickers can still
+  // override afterwards.
+  country: string;
 }
 
 export const DEFAULT_PROFILE: ProfileSettings = {
@@ -38,14 +56,18 @@ export const DEFAULT_PROFILE: ProfileSettings = {
   notifType: "random",
   meetingReminders: true,
   meetingMinutesBefore: 10,
+  timerSound: "tone-01",
+  timerSoundOn: true,
+  notificationSound: "tone-06",
   backupGoogle: false,
   backupIcloud: false,
+  country: "",
 };
 
 export async function loadTheme(): Promise<ThemeChoice | null> {
   try {
     const raw = await AsyncStorage.getItem(THEME_KEY);
-    return raw === "light" || raw === "dark" ? raw : null;
+    return raw === "light" || raw === "dark" || raw === "automatic" ? raw : null;
   } catch {
     return null;
   }

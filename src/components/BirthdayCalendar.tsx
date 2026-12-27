@@ -89,7 +89,7 @@ export default function BirthdayCalendar({
           onPress={() => setViewYear(viewYear - 1)}
           size={18}
           color="#386641"
-          darkColor="#A7C957"
+          darkColor="#A8BFA5"
           pressableClassName="px-3 py-2"
         />
         <PressIcon
@@ -97,10 +97,10 @@ export default function BirthdayCalendar({
           onPress={() => stepMonth(-1)}
           size={18}
           color="#386641"
-          darkColor="#A7C957"
+          darkColor="#A8BFA5"
           pressableClassName="px-3 py-2"
         />
-        <Text className="flex-1 text-center text-lg font-semibold text-[#1B2A1D] dark:text-[#F2E8CF]">
+        <Text className="flex-1 text-center text-lg font-nunito-semibold text-[#1B2A1D] dark:text-[#F2EDE3]">
           {monthTitle}
         </Text>
         <PressIcon
@@ -108,7 +108,7 @@ export default function BirthdayCalendar({
           onPress={() => stepMonth(1)}
           size={18}
           color="#386641"
-          darkColor="#A7C957"
+          darkColor="#A8BFA5"
           pressableClassName="px-3 py-2"
         />
         <PressIcon
@@ -116,7 +116,7 @@ export default function BirthdayCalendar({
           onPress={() => setViewYear(viewYear + 1)}
           size={18}
           color="#386641"
-          darkColor="#A7C957"
+          darkColor="#A8BFA5"
           pressableClassName="px-3 py-2"
         />
       </View>
@@ -124,7 +124,7 @@ export default function BirthdayCalendar({
         {weekdays.map((d) => (
           <Text
             key={d}
-            className="flex-1 text-center text-sm font-semibold text-gray-500 dark:text-[#A7C957]"
+            className="flex-1 text-center text-sm font-nunito-semibold text-gray-500 dark:text-[#A8BFA5]"
           >
             {dayShort(d, lang)}
           </Text>
@@ -143,17 +143,17 @@ export default function BirthdayCalendar({
               <View
                 className={`w-10 h-10 rounded-full items-center justify-center ${
                   isSelected(day)
-                    ? "bg-[#386641] dark:bg-[#A7C957]"
+                    ? "bg-[#386641] dark:bg-[#A8BFA5]"
                     : isToday(day)
-                      ? "border border-[#386641] dark:border-[#A7C957]"
+                      ? "border border-[#386641] dark:border-[#A8BFA5]"
                       : ""
                 }`}
               >
                 <Text
                   className={`text-base ${
                     isSelected(day)
-                      ? "text-white dark:text-[#1B2A1D] font-bold"
-                      : "text-[#1B2A1D] dark:text-[#F2E8CF]"
+                      ? "text-white dark:text-[#0F1E12] font-nunito-bold"
+                      : "text-[#1B2A1D] dark:text-[#F2EDE3]"
                   }`}
                 >
                   {day}

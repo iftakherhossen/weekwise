@@ -32,6 +32,22 @@ const ICONS = {
   more: { ios: "ellipsis", android: "more_vert", fallback: "⋮" },
   minus: { ios: "minus", android: "remove", fallback: "−" },
   reset: { ios: "arrow.counterclockwise", android: "restart_alt", fallback: "↺" },
+  shuffle: { ios: "shuffle", android: "shuffle", fallback: "⤨" },
+  // Tab bar icons (used by the custom tab bar in app-tabs.tsx).
+  calendar: { ios: "calendar", android: "calendar_today", fallback: "▦" },
+  list: { ios: "list.bullet", android: "list", fallback: "☰" },
+  timer: { ios: "timer", android: "timer", fallback: "◷" },
+  book: { ios: "book", android: "menu_book", fallback: "▤" },
+  person: { ios: "person", android: "person", fallback: "◉" },
+  bell: { ios: "bell", android: "notifications", fallback: "🔔" },
+  // Notification inbox icons (by notification type).
+  party: { ios: "party.popper", android: "celebration", fallback: "🎉" },
+  clock: { ios: "clock", android: "schedule", fallback: "◷" },
+  trophy: { ios: "trophy", android: "emoji_events", fallback: "🏆" },
+  // Profile hub icons.
+  settings: { ios: "gearshape", android: "settings", fallback: "⚙" },
+  chart: { ios: "chart.bar", android: "bar_chart", fallback: "▮" },
+  cloud: { ios: "icloud", android: "cloud", fallback: "☁" },
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -81,10 +97,10 @@ export function PopIcon({
   darkColor,
   style,
 }: IconProps & { popKey?: string | number | boolean }) {
-  const scale = useRef(new Animated.Value(0.6)).current;
+  const scale = useRef(new Animated.Value(0.5)).current;
   useEffect(() => {
-    scale.setValue(0.6);
-    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 12 }).start();
+    scale.setValue(0.5);
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 25, bounciness: 14 }).start();
   }, [popKey, scale]);
   return (
     <Animated.View style={[{ transform: [{ scale }] }, style]}>
@@ -124,7 +140,7 @@ export function PressIcon({
       className={pressableClassName}
       style={pressableStyle}
       onPressIn={() => {
-        Animated.spring(scale, { toValue: 0.82, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
+        Animated.spring(scale, { toValue: 0.78, useNativeDriver: true, speed: 40, bounciness: 8 }).start();
       }}
       onPressOut={() => {
         Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
@@ -153,7 +169,7 @@ export function AnimatedChevron({
   useEffect(() => {
     Animated.timing(rotation, {
       toValue: open ? 1 : 0,
-      duration: 200,
+      duration: 250,
       easing: Easing.out(Easing.quad),
       useNativeDriver: true,
     }).start();
@@ -175,7 +191,7 @@ export function AnimatedChevron({
 export function usePressScale() {
   const scale = useRef(new Animated.Value(1)).current;
   const onPressIn = () => {
-    Animated.spring(scale, { toValue: 0.86, useNativeDriver: true, speed: 40, bounciness: 8 }).start();
+    Animated.spring(scale, { toValue: 0.82, useNativeDriver: true, speed: 40, bounciness: 10 }).start();
   };
   const onPressOut = () => {
     Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 40, bounciness: 8 }).start();

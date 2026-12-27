@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Pressable, ScrollView, Text, TextInput, Vibration, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { useColorScheme } from "nativewind";
+import { setAudioModeAsync } from "expo-audio";
 
-import type { FocusTrack } from "../data/focusTracks";
-import { t, useLanguage } from "../i18n/strings";
-import { fetchFocusTracks, getPixabayApiKey } from "../utils/focusMusic";
-import { dismissTimerNotification, notifyTimerFinished } from "../utils/notifications";
-import { AnimatedChevron, AppIcon, PopIcon, PressIcon, usePressScale } from "../components/AnimatedGlyph";
+import { t, useLanguage } from "../../i18n/strings";
+import { dismissTimerNotification, notifyTimerFinished } from "../../utils/notifications";
+import { useResponsive } from "../../utils/responsive";
+import { loadProfile } from "../../storage/settings";
+import { timerToneSource } from "../../utils/timerTones";
+import { AnimatedChevron, AppIcon, PopIcon, usePressScale } from "../../components/AnimatedGlyph";
 
 // Timer modes — Regular Timer is the normal single countdown; the others
 // are technique-based (Pomodoro, 52/17, 90/20, 50/10) or Flowtime, which
@@ -28,7 +30,7 @@ const MODE_CONFIGS: Record<
 const POMODORO_ROUNDS = 4;
 
 const PRESET_MINUTES = [5, 10, 15, 25, 30, 45, 60];
-const DEFAULT_MINUTES = 25;
+const DEFAULT_MINUTES = 30;
 const MAX_CUSTOM_MINUTES = 180;
 // Flowtime break: elapsed work minutes / 5, at least 5 and at most 20.
 const FLOW_BREAK_MIN = 5;
@@ -45,49 +47,51 @@ function formatTime(totalSeconds: number): string {
 // semicircles that rotate to fill the remaining arc, and an inner circle
 // that leaves only the ring visible. The ring depletes clockwise from the
 // top as the timer counts down.
-const RING_SIZE = 280;
+// The ring's diameter comes from the caller (useResponsive), so it scales
+// with the screen: it never overflows a small phone and doesn't look tiny
+// on a tablet.
 const RING_STROKE = 12;
 
-function TimerRing({ progress, children }: { progress: number; children: ReactNode }) {
+function TimerRing({ progress, size, children }: { progress: number; size: number; children: ReactNode }) {
   const angle = Math.max(0, Math.min(1, progress)) * 360;
   const rightAngle = Math.min(angle, 180) - 180;
   const leftAngle = Math.max(angle, 180) - 360;
-  const half = RING_SIZE / 2;
-  const inner = RING_SIZE - RING_STROKE * 2;
+  const half = size / 2;
+  const inner = size - RING_STROKE * 2;
   return (
-    <View className="relative" style={{ width: RING_SIZE, height: RING_SIZE }}>
+    <View className="relative" style={{ width: size, height: size }}>
       {/* Track — full circle behind the progress. */}
       <View
-        className="absolute rounded-full bg-[#E5D9B8] dark:bg-[#2A3D2C]"
-        style={{ width: RING_SIZE, height: RING_SIZE }}
+        className="absolute rounded-full bg-[#E5D9B8] dark:bg-[#2A4A2C]"
+        style={{ width: size, height: size }}
       />
       {/* Right half of the progress arc. */}
-      <View className="absolute overflow-hidden" style={{ left: half, top: 0, width: half, height: RING_SIZE }}>
+      <View className="absolute overflow-hidden" style={{ left: half, top: 0, width: half, height: size }}>
         <View
           className="absolute"
-          style={{ left: -half, top: 0, width: RING_SIZE, height: RING_SIZE, transform: [{ rotate: `${rightAngle}deg` }] }}
+          style={{ left: -half, top: 0, width: size, height: size, transform: [{ rotate: `${rightAngle}deg` }] }}
         >
           <View
-            className="absolute bg-[#386641] dark:bg-[#A7C957]"
-            style={{ left: half, top: 0, width: half, height: RING_SIZE, borderTopRightRadius: half, borderBottomRightRadius: half }}
+            className="absolute bg-[#386641] dark:bg-[#A8BFA5]"
+            style={{ left: half, top: 0, width: half, height: size, borderTopRightRadius: half, borderBottomRightRadius: half }}
           />
         </View>
       </View>
       {/* Left half of the progress arc. */}
-      <View className="absolute overflow-hidden" style={{ left: 0, top: 0, width: half, height: RING_SIZE }}>
+      <View className="absolute overflow-hidden" style={{ left: 0, top: 0, width: half, height: size }}>
         <View
           className="absolute"
-          style={{ left: 0, top: 0, width: RING_SIZE, height: RING_SIZE, transform: [{ rotate: `${leftAngle}deg` }] }}
+          style={{ left: 0, top: 0, width: size, height: size, transform: [{ rotate: `${leftAngle}deg` }] }}
         >
           <View
-            className="absolute bg-[#386641] dark:bg-[#A7C957]"
-            style={{ left: 0, top: 0, width: half, height: RING_SIZE, borderTopLeftRadius: half, borderBottomLeftRadius: half }}
+            className="absolute bg-[#386641] dark:bg-[#A8BFA5]"
+            style={{ left: 0, top: 0, width: half, height: size, borderTopLeftRadius: half, borderBottomLeftRadius: half }}
           />
         </View>
       </View>
       {/* Inner circle — leaves only the ring visible, and holds the time. */}
       <View
-        className="absolute rounded-full bg-white dark:bg-[#386641] items-center justify-center"
+        className="absolute rounded-full bg-[#FAF7EC] dark:bg-[#1C3320] items-center justify-center"
         style={{ width: inner, height: inner, left: RING_STROKE, top: RING_STROKE }}
       >
         {children}
@@ -119,15 +123,15 @@ function ModeDropdown({
     <View className="relative">
       <Pressable
         onPress={onToggle}
-        className="flex-row items-center bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl px-4 h-12"
+        className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl px-4 h-12"
       >
-        <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2E8CF]" numberOfLines={1}>
+        <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]" numberOfLines={1}>
           {label}: {valueLabel}
         </Text>
-        <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A7C957" />
+        <AnimatedChevron open={open} size={16} color="#386641" darkColor="#A8BFA5" />
       </Pressable>
       {open ? (
-        <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl mt-2 overflow-hidden">
+        <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
           {options.map((option, i) => {
             const isSelected = option.id === selectedId;
             return (
@@ -135,21 +139,21 @@ function ModeDropdown({
                 key={option.id}
                 onPress={() => onSelect(option.id)}
                 className={`flex-row items-center px-4 py-3 ${
-                  i < options.length - 1 ? "border-b border-gray-100 dark:border-[#6A994E]" : ""
+                  i < options.length - 1 ? "border-b border-gray-100 dark:border-[#2A4A2C]" : ""
                 }`}
               >
                 <View
                   className={`w-6 h-6 rounded-full border-2 mr-3 items-center justify-center ${
                     isSelected
-                      ? "bg-[#386641] border-[#386641] dark:bg-[#A7C957] dark:border-[#A7C957]"
+                      ? "bg-[#386641] border-[#386641] dark:bg-[#A8BFA5] dark:border-[#A8BFA5]"
                       : "border-[#A7C957]"
                   }`}
                 >
                   {isSelected ? (
-                    <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#1B2A1D" />
+                    <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#0F1E12" />
                   ) : null}
                 </View>
-                <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{option.label}</Text>
+                <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{option.label}</Text>
               </Pressable>
             );
           })}
@@ -161,7 +165,14 @@ function ModeDropdown({
 
 export default function FocusScreen() {
   const lang = useLanguage();
+  const { colorScheme } = useColorScheme();
   const insets = useSafeAreaInsets();
+  // Responsive sizing (breakpoints, content width, timer ring size) that
+  // re-renders when the window size changes (rotate, fold/unfold).
+  const resp = useResponsive();
+  // Scroll to the top whenever this tab is revisited (see the focus
+  // effect below).
+  const scrollRef = useRef<ScrollView | null>(null);
 
   const [mode, setMode] = useState<TimerMode>("regular");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
@@ -175,67 +186,34 @@ export default function FocusScreen() {
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState(false);
   const [customInput, setCustomInput] = useState("");
-  const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Press-scale for the timer buttons and the music play button, so the
-  // icon inside each button shrinks while it is pressed.
+  // Press-scale for the timer buttons, so the icon inside each button
+  // shrinks while it is pressed.
   const primaryPress = usePressScale();
   const resetPress = usePressScale();
-  const musicPress = usePressScale();
 
-  // Focus music — tracks come from the Pixabay API (see utils/focusMusic).
-  const [tracks, setTracks] = useState<FocusTrack[]>([]);
-  const [musicLoading, setMusicLoading] = useState(false);
-  const [musicError, setMusicError] = useState(false);
-  const [userPlaying, setUserPlaying] = useState(false);
-  const [barWidth, setBarWidth] = useState(0);
-  const hasKey = getPixabayApiKey().length > 0;
-
-  // Let focus music play even when the phone is on silent, and keep it
-  // playing when the user switches to another tab.
+  // Let the timer sound play even when the phone is on silent.
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true }).catch(() => {});
   }, []);
 
-  // Load focus tracks from Pixabay when the Focus tab is opened. Without
-  // an API key the player stays empty and shows the key message instead.
-  // A failed load retries the next time the tab is opened.
-  const musicFetchedRef = useRef(false);
+  // Revisiting this tab always opens it from the top: the page scrolls
+  // back to the top instead of staying where it was left.
   useFocusEffect(
     useCallback(() => {
-      if (musicFetchedRef.current) return;
-      if (!getPixabayApiKey()) return;
-      let cancelled = false;
-      setMusicLoading(true);
-      setMusicError(false);
-      fetchFocusTracks()
-        .then((list) => {
-          if (cancelled) return;
-          setTracks(list);
-          setMusicLoading(false);
-          musicFetchedRef.current = true;
-          if (list.length > 0) setCurrentIndex(0);
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setMusicError(true);
-          setMusicLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
     }, [])
   );
 
-  // Timer-end alert — the custom beeps (assets/sounds/timer-done.wav)
-  // played looping via expo-audio, plus a local notification with the
-  // phone's notification sound and a repeating vibration. expo-audio is
-  // loaded with a dynamic import inside a try/catch, so a missing native
-  // module never crashes the page — if the beeps fail, the notification +
-  // vibration is the fallback and the alert still works. expo-av is NOT
-  // used: its native module isn't in the Expo Go app. The alert stops on
-  // Close, Reset, picking a new duration, switching mode, or when the
-  // page unmounts.
+  // Timer-end alert — the selected timer tone (Settings → Timer sound;
+  // Classic alarm is the default) played looping via expo-audio, plus a
+  // local notification with the phone's notification sound and a repeating
+  // vibration. expo-audio is loaded with a dynamic import inside a
+  // try/catch, so a missing native module never crashes the page — if the
+  // tone fails, the notification + vibration is the fallback and the alert
+  // still works. expo-av is NOT used: its native module isn't in the Expo
+  // Go app. The alert stops on Close, Reset, picking a new duration,
+  // switching mode, or when the page unmounts.
   const vibrateIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timerNotifIdRef = useRef<string | null>(null);
   // expo-audio player for the timer beeps (created dynamically; see below).
@@ -254,12 +232,20 @@ export default function FocusScreen() {
     }
   };
 
-  // Play the custom beeps looping until stopped. A failure is silent —
-  // the notification + vibration below covers the alert.
+  // Play the selected timer tone looping until stopped. The tone and the
+  // on/off toggle are read fresh from the saved profile each time, so a
+  // tone picked in Settings is the one that plays. When the toggle is
+  // off, no tone plays — the notification + vibration below still fire
+  // as the alert. A failure is silent — the notification + vibration
+  // covers the alert.
   const playTimerSound = async () => {
     try {
+      const prof = await loadProfile();
+      // Timer sound off — no tone. (An older profile without the toggle
+      // is treated as on.)
+      if (prof?.timerSoundOn === false) return;
       const { createAudioPlayer } = await import("expo-audio");
-      const player = createAudioPlayer(require("../../assets/sounds/timer-done.wav"));
+      const player = createAudioPlayer(timerToneSource(prof?.timerSound ?? "tone-01"));
       player.loop = true;
       timerSoundRef.current = player;
       player.play();
@@ -496,80 +482,26 @@ export default function FocusScreen() {
           .replace("{total}", String(POMODORO_ROUNDS))}`
       : phaseText;
 
-  // Focus music — tracks come from the Pixabay API. The player hook swaps
-  // the source whenever the track changes; playback is driven by the
-  // status below (playing, currentTime and duration are in seconds).
-  const hasTracks = tracks.length > 0;
-  const currentTrack = hasTracks ? tracks[currentIndex % tracks.length] : null;
-  const audioSource = useMemo(
-    () => (currentTrack ? { uri: currentTrack.source } : null),
-    [currentTrack]
-  );
-  const player = useAudioPlayer(audioSource);
-  const status = useAudioPlayerStatus(player);
-  const musicProgress = status.duration > 0 ? status.currentTime / status.duration : 0;
-
-  // Start playback once the user has asked for it and a track is loaded.
-  // This also starts the next track after prev/next while playing.
-  useEffect(() => {
-    if (userPlaying && status.isLoaded && currentTrack) {
-      player.play();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userPlaying, status.isLoaded, currentTrack]);
-
-  // When a track finishes, move to the next one. didJustFinish is cleared
-  // when the source changes, so this fires once per finished track.
-  useEffect(() => {
-    if (status.didJustFinish && hasTracks) {
-      setCurrentIndex((i) => (i + 1) % tracks.length);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.didJustFinish]);
-
-  const togglePlay = () => {
-    if (!hasTracks || !currentTrack) return;
-    if (status.playing) {
-      setUserPlaying(false);
-      player.pause();
-    } else {
-      setUserPlaying(true);
-      player.play();
-    }
-  };
-
-  const seekToFraction = (fraction: number) => {
-    if (!status.duration || status.duration <= 0) return;
-    player.seekTo(Math.max(0, Math.min(1, fraction)) * status.duration);
-  };
-
-  const prevTrack = () => {
-    if (!hasTracks) return;
-    setCurrentIndex((i) => (i - 1 + tracks.length) % tracks.length);
-  };
-  const nextTrack = () => {
-    if (!hasTracks) return;
-    setCurrentIndex((i) => (i + 1) % tracks.length);
-  };
-
   return (
     <View
-      className="flex-1 bg-[#F2E8CF] dark:bg-[#1B2A1D]"
+      className="flex-1 bg-[#F2E8CF] dark:bg-[#0F1E12]"
       style={{ paddingTop: Math.max(48, insets.top + 12) }}
     >
       <ScrollView
-        className="flex-1 px-4"
+        ref={scrollRef}
+        className={`flex-1 ${resp.padClass}`}
+        style={resp.contentStyle}
         contentContainerStyle={{ paddingBottom: 24 }}
         removeClippedSubviews
       >
-      <Text className="text-2xl font-bold text-[#1B2A1D] dark:text-[#F2E8CF]">{t(lang, "focus")}</Text>
-      <Text className="text-gray-500 dark:text-[#A7C957] mb-4">{t(lang, "focusSubtitle")}</Text>
+      <Text className={`${resp.titleClass} font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3]`}>{t(lang, "focus")}</Text>
+      <Text className="text-gray-500 dark:text-[#A8BFA5] mb-4">{t(lang, "focusSubtitle")}</Text>
 
       {/* Timer — Regular Timer is a normal countdown; the dropdown above
           switches to a technique (Pomodoro, 52/17, 90/20, 50/10, Flowtime). */}
-      <View className="rounded-2xl bg-white dark:bg-[#386641] p-5 mb-4">
+      <View className="rounded-2xl bg-[#FAF7EC] dark:bg-[#1C3320] p-5 mb-4">
         {/* Timer mode dropdown — at the top of the timer section. */}
-        <View className="mb-5">
+        <View className="mb-4">
           <ModeDropdown
             label={t(lang, "timerMode")}
             valueLabel={modeLabel(mode)}
@@ -583,27 +515,29 @@ export default function FocusScreen() {
 
         {/* Method description card — shows the selected method's name and
             description, and updates when the dropdown selection changes. */}
-        <View className="rounded-2xl bg-[#EAF2E0] dark:bg-[#2A3D2C] border border-[#A7C957] dark:border-[#6A994E] p-4 mb-5">
-          <Text className="text-base font-bold text-[#1B2A1D] dark:text-[#F2E8CF] mb-1">
+        <View className="rounded-2xl bg-[#EAF2E0] dark:bg-[#2A4A2C] border border-[#A7C957] dark:border-[#2A4A2C] p-4 mb-4">
+          <Text className="text-base font-nunito-bold text-[#1B2A1D] dark:text-[#F2EDE3] mb-1">
             {modeName(mode)}
           </Text>
-          <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{modeDesc(mode)}</Text>
+          <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{modeDesc(mode)}</Text>
         </View>
 
         {phaseLabel ? (
-          <Text className="text-base font-semibold text-center text-[#6A994E] dark:text-[#A7C957] mb-5">
+          <Text className="text-base font-nunito-semibold text-center text-[#6A994E] dark:text-[#A8BFA5] mb-4">
             {phaseLabel}
           </Text>
         ) : null}
 
-        {/* Big centred timer circle with the progress ring. */}
-        <View className="items-center mb-5">
-          <TimerRing progress={progress}>
+        {/* Big centred timer circle with the progress ring. The ring
+            scales with the screen width (see useResponsive), so it never
+            overflows a small phone or looks tiny on a tablet. */}
+        <View className="items-center mb-4">
+          <TimerRing progress={progress} size={resp.ringSize}>
             <Text
-              className={`text-7xl font-bold text-center ${
-                finished ? "text-[#B3261E] dark:text-[#FF8A80]" : "text-[#1B2A1D] dark:text-[#F2E8CF]"
+              className={`font-nunito-bold text-center ${
+                finished ? "text-[#B3261E] dark:text-[#FF8A80]" : "text-[#1B2A1D] dark:text-[#F2EDE3]"
               }`}
-              style={{ fontVariant: ["tabular-nums"] }}
+              style={{ fontSize: resp.ringFontSize, fontVariant: ["tabular-nums"] }}
             >
               {formatTime(displaySeconds)}
             </Text>
@@ -611,24 +545,21 @@ export default function FocusScreen() {
         </View>
 
         {finished ? (
-          <View className="mb-5">
-            <Text className="text-lg font-semibold text-center text-[#B3261E] dark:text-[#FF8A80] mb-3">
+          <View className="mb-4">
+            <Text className="text-lg font-nunito-semibold text-center text-[#B3261E] dark:text-[#FF8A80] mb-3">
               {t(lang, "timesUp")}
             </Text>
             <Pressable
               onPress={closeFinished}
               className="rounded-2xl py-3 items-center bg-[#B3261E] dark:bg-[#FF8A80]"
             >
-              <Text className="text-white dark:text-[#1B2A1D] text-lg font-bold">{t(lang, "stopSound")}</Text>
+              <Text className="text-white dark:text-[#0F1E12] text-lg font-nunito-bold">{t(lang, "stopSound")}</Text>
             </Pressable>
           </View>
         ) : null}
 
         {mode === "regular" ? (
           <>
-            <Text className="text-base font-semibold text-[#1B2A1D] dark:text-[#F2E8CF] mb-2">
-              {t(lang, "timerDuration")}
-            </Text>
             <View className="flex-row flex-wrap justify-center gap-2 mb-3">
               {PRESET_MINUTES.map((minutes) => {
                 const selected = durationMinutes === minutes && customInput === "";
@@ -638,13 +569,13 @@ export default function FocusScreen() {
                     onPress={() => selectDuration(minutes)}
                     className={`rounded-full px-4 py-2 border ${
                       selected
-                        ? "bg-[#386641] dark:bg-[#A7C957] border-[#386641] dark:border-[#A7C957]"
-                        : "bg-white dark:bg-[#386641] border-[#A7C957] dark:border-[#6A994E]"
+                        ? "bg-[#386641] dark:bg-[#A8BFA5] border-[#386641] dark:border-[#A8BFA5]"
+                        : "bg-[#FAF7EC] dark:bg-[#1C3320] border-[#A7C957] dark:border-[#2A4A2C]"
                     }`}
                   >
                     <Text
-                      className={`font-semibold ${
-                        selected ? "text-white dark:text-[#1B2A1D]" : "text-[#1B2A1D] dark:text-[#F2E8CF]"
+                      className={`font-nunito-semibold ${
+                        selected ? "text-white dark:text-[#0F1E12]" : "text-[#1B2A1D] dark:text-[#F2EDE3]"
                       }`}
                     >
                       {minutes} {t(lang, "minutesShort")}
@@ -654,7 +585,7 @@ export default function FocusScreen() {
               })}
             </View>
 
-            <View className="flex-row items-center gap-2 mb-5">
+            <View className="flex-row items-center gap-2 mb-4">
               <TextInput
                 value={customInput}
                 onChangeText={(text) => setCustomInput(text.replace(/[^0-9]/g, ""))}
@@ -662,8 +593,8 @@ export default function FocusScreen() {
                 onBlur={applyCustomMinutes}
                 keyboardType="number-pad"
                 placeholder={t(lang, "customMinutes")}
-                placeholderTextColor="#888"
-                className="flex-1 rounded-xl border border-[#A7C957] dark:border-[#6A994E] bg-white dark:bg-[#1B2A1D] px-4 py-3 text-base text-[#1B2A1D] dark:text-[#F2E8CF]"
+                placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
+                className="flex-1 rounded-xl border border-[#A7C957] dark:border-[#2A4A2C] bg-[#FAF7EC] dark:bg-[#0F1E12] px-4 py-3 text-base text-[#1B2A1D] dark:text-[#F2EDE3]"
               />
             </View>
           </>
@@ -677,8 +608,8 @@ export default function FocusScreen() {
             onPressOut={primaryPress.onPressOut}
             className={`flex-1 rounded-2xl py-3 items-center ${
               startDisabled
-                ? "bg-[#A7C957] dark:bg-[#6A994E] opacity-50"
-                : "bg-[#386641] dark:bg-[#A7C957]"
+                ? "bg-[#A7C957] dark:bg-[#2A4A2C] opacity-50"
+                : "bg-[#386641] dark:bg-[#A8BFA5]"
             }`}
           >
             <Animated.View
@@ -690,23 +621,23 @@ export default function FocusScreen() {
                 popKey={running}
                 size={20}
                 color="#FFFFFF"
-                darkColor="#1B2A1D"
+                darkColor="#0F1E12"
               />
-              <Text className="text-white dark:text-[#1B2A1D] text-lg font-bold">{primaryLabel}</Text>
+              <Text className="text-white dark:text-[#0F1E12] text-lg font-nunito-bold">{primaryLabel}</Text>
             </Animated.View>
           </Pressable>
           <Pressable
             onPress={resetTimer}
             onPressIn={resetPress.onPressIn}
             onPressOut={resetPress.onPressOut}
-            className="flex-1 rounded-2xl py-3 items-center border border-[#A7C957] dark:border-[#6A994E]"
+            className="flex-1 rounded-2xl py-3 items-center border border-[#A7C957] dark:border-[#2A4A2C]"
           >
             <Animated.View
               className="flex-row items-center gap-2"
               style={{ transform: [{ scale: resetPress.scale }] }}
             >
-              <AppIcon name="reset" size={20} color="#1B2A1D" darkColor="#F2E8CF" />
-              <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] text-lg font-bold">{t(lang, "reset")}</Text>
+              <AppIcon name="reset" size={20} color="#1B2A1D" darkColor="#F2EDE3" />
+              <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] text-lg font-nunito-bold">{t(lang, "reset")}</Text>
             </Animated.View>
           </Pressable>
         </View>
@@ -714,105 +645,13 @@ export default function FocusScreen() {
         {isFlowtimeWork ? (
           <Pressable
             onPress={endFlowtimeWork}
-            className="rounded-2xl py-3 items-center border border-[#A7C957] dark:border-[#6A994E] mt-3"
+            className="rounded-2xl py-3 items-center border border-[#A7C957] dark:border-[#2A4A2C] mt-3"
           >
-            <Text className="text-[#1B2A1D] dark:text-[#F2E8CF] text-lg font-bold">{t(lang, "takeBreak")}</Text>
+            <Text className="text-[#1B2A1D] dark:text-[#F2EDE3] text-lg font-nunito-bold">{t(lang, "takeBreak")}</Text>
           </Pressable>
         ) : null}
       </View>
 
-      {/* Focus music player — tracks come from the Pixabay API. Without an
-          API key it shows how to add one; while loading, or if the load
-          fails, it says so instead of showing the controls. */}
-      <View className="rounded-2xl bg-white dark:bg-[#386641] p-5">
-        {!hasKey ? (
-          <Text className="text-base text-gray-500 dark:text-[#A7C957] mb-3">
-            {t(lang, "pixabayKeyMissing")}
-          </Text>
-        ) : musicLoading ? (
-          <Text className="text-base text-gray-500 dark:text-[#A7C957] mb-3">
-            {t(lang, "musicLoading")}
-          </Text>
-        ) : musicError ? (
-          <Text className="text-base text-gray-500 dark:text-[#A7C957] mb-3">
-            {t(lang, "musicError")}
-          </Text>
-        ) : currentTrack ? (
-          <View className="mb-3">
-            <Text className="text-base font-semibold text-[#1B2A1D] dark:text-[#F2E8CF]" numberOfLines={1}>
-              {currentTrack.title}
-            </Text>
-            {currentTrack.artist ? (
-              <Text className="text-sm text-gray-500 dark:text-[#A7C957]" numberOfLines={1}>
-                {currentTrack.artist}
-              </Text>
-            ) : null}
-          </View>
-        ) : (
-          <Text className="text-base text-gray-500 dark:text-[#A7C957] mb-3">
-            {t(lang, "noFocusMusic")}
-          </Text>
-        )}
-
-        {/* Progress bar — tap to seek. */}
-        <Pressable
-          onPress={(e) => {
-            if (barWidth > 0) seekToFraction(e.nativeEvent.locationX / barWidth);
-          }}
-          className="mb-4"
-        >
-          <View
-            className="h-2 rounded-full bg-[#E5D9B8] dark:bg-[#2A3D2C] overflow-hidden"
-            onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
-          >
-            <View
-              className="h-2 rounded-full bg-[#386641] dark:bg-[#A7C957]"
-              style={{ width: `${musicProgress * 100}%` }}
-            />
-          </View>
-        </Pressable>
-
-        <View className="flex-row items-center justify-center gap-6">
-          <PressIcon
-            name="prev"
-            onPress={prevTrack}
-            disabled={!hasTracks}
-            size={30}
-            color="#1B2A1D"
-            darkColor="#F2E8CF"
-            pressableClassName={hasTracks ? "" : "opacity-40"}
-          />
-          <Pressable
-            onPress={togglePlay}
-            disabled={!hasTracks}
-            onPressIn={musicPress.onPressIn}
-            onPressOut={musicPress.onPressOut}
-            className={hasTracks ? "" : "opacity-40"}
-          >
-            <Animated.View
-              className="w-16 h-16 rounded-full bg-[#386641] dark:bg-[#A7C957] items-center justify-center"
-              style={{ transform: [{ scale: musicPress.scale }] }}
-            >
-              <PopIcon
-                name={status.playing ? "pause" : "play"}
-                popKey={status.playing}
-                size={24}
-                color="#FFFFFF"
-                darkColor="#1B2A1D"
-              />
-            </Animated.View>
-          </Pressable>
-          <PressIcon
-            name="next"
-            onPress={nextTrack}
-            disabled={!hasTracks}
-            size={30}
-            color="#1B2A1D"
-            darkColor="#F2E8CF"
-            pressableClassName={hasTracks ? "" : "opacity-40"}
-          />
-        </View>
-      </View>
       </ScrollView>
     </View>
   );

@@ -37,7 +37,7 @@ export default function PrioritySlider({ value, onChange }: PrioritySliderProps)
 
   return (
     <View className="mt-2">
-      <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF] mb-1 px-1">
+      <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3] mb-1 px-1">
         {t(lang, "priority")}: {value} ({levelWord})
       </Text>
       <View
@@ -48,21 +48,21 @@ export default function PrioritySlider({ value, onChange }: PrioritySliderProps)
         className="h-10 justify-center"
       >
         <View className="relative h-2">
-          <View className="absolute inset-0 bg-[#A7C957] dark:bg-[#6A994E] rounded-full" />
+          <View className="absolute inset-0 bg-[#A7C957] dark:bg-[#2A4A2C] rounded-full" />
           <View
             style={{ width: fillPct }}
-            className="absolute left-0 top-0 bottom-0 bg-[#386641] dark:bg-[#A7C957] rounded-full"
+            className="absolute left-0 top-0 bottom-0 bg-[#386641] dark:bg-[#A8BFA5] rounded-full"
           />
         </View>
         <View
           style={{ left: fillPct, top: 8 }}
-          className="absolute w-6 h-6 -ml-3 bg-[#386641] dark:bg-[#A7C957] rounded-full border-2 border-white dark:border-[#1B2A1D]"
+          className="absolute w-6 h-6 -ml-3 bg-[#386641] dark:bg-[#A8BFA5] rounded-full border-2 border-white dark:border-[#0F1E12]"
         />
       </View>
       <View className="flex-row justify-between px-1">
-        <Text className="text-xs text-gray-500 dark:text-[#A7C957]">1 {t(lang, "low")}</Text>
-        <Text className="text-xs text-gray-500 dark:text-[#A7C957]">3 {t(lang, "medium")}</Text>
-        <Text className="text-xs text-gray-500 dark:text-[#A7C957]">5 {t(lang, "high")}</Text>
+        <Text className="text-xs text-gray-500 dark:text-[#A8BFA5]">1 {t(lang, "low")}</Text>
+        <Text className="text-xs text-gray-500 dark:text-[#A8BFA5]">3 {t(lang, "medium")}</Text>
+        <Text className="text-xs text-gray-500 dark:text-[#A8BFA5]">5 {t(lang, "high")}</Text>
       </View>
     </View>
   );

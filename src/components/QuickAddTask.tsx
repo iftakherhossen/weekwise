@@ -95,23 +95,23 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
 
   const inputBorder = (isFocused: boolean) =>
     isFocused
-      ? "border-[#386641] dark:border-[#A7C957]"
-      : "border-[#A7C957] dark:border-[#6A994E]";
+      ? "border-[#386641] dark:border-[#A8BFA5]"
+      : "border-[#A7C957] dark:border-[#2A4A2C]";
 
   return (
     <View className="mb-4 z-10">
       <View className="relative mb-2">
         <Pressable
           onPress={() => setWeekMenuOpen((o) => !o)}
-          className="flex-row items-center bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl px-4 h-12"
+          className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl px-4 h-12"
         >
-          <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2E8CF]">
+          <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]">
             {t(lang, "week")}: {weekLabel(selectedWeek)}
           </Text>
-          <AnimatedChevron open={weekMenuOpen} size={16} color="#386641" darkColor="#A7C957" />
+          <AnimatedChevron open={weekMenuOpen} size={16} color="#386641" darkColor="#A8BFA5" />
         </Pressable>
         {weekMenuOpen ? (
-          <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl mt-2 overflow-hidden">
+          <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
             {weekOptions.map((option, i) => {
               const isSelected = option === selectedWeek;
               return (
@@ -122,21 +122,21 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
                     setWeekMenuOpen(false);
                   }}
                   className={`flex-row items-center px-4 py-3 ${
-                    i < weekOptions.length - 1 ? "border-b border-gray-100 dark:border-[#6A994E]" : ""
+                    i < weekOptions.length - 1 ? "border-b border-gray-100 dark:border-[#2A4A2C]" : ""
                   }`}
                 >
                   <View
                     className={`w-6 h-6 rounded-full border-2 mr-3 items-center justify-center ${
                       isSelected
-                        ? "bg-[#386641] border-[#386641] dark:bg-[#A7C957] dark:border-[#A7C957]"
+                        ? "bg-[#386641] border-[#386641] dark:bg-[#A8BFA5] dark:border-[#A8BFA5]"
                         : "border-[#A7C957]"
                     }`}
                   >
                     {isSelected ? (
-                      <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#1B2A1D" />
+                      <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#0F1E12" />
                     ) : null}
                   </View>
-                  <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{weekLabel(option)}</Text>
+                  <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{weekLabel(option)}</Text>
                 </Pressable>
               );
             })}
@@ -147,15 +147,15 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
       <View className="relative mb-2">
         <Pressable
           onPress={() => setMenuOpen((o) => !o)}
-          className="flex-row items-center bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl px-4 h-12"
+          className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl px-4 h-12"
         >
-          <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2E8CF]">
+          <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]">
             {t(lang, "taskType")}: {selectedList?.name ?? ""}
           </Text>
-          <AnimatedChevron open={menuOpen} size={16} color="#386641" darkColor="#A7C957" />
+          <AnimatedChevron open={menuOpen} size={16} color="#386641" darkColor="#A8BFA5" />
         </Pressable>
         {menuOpen ? (
-          <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl mt-2 overflow-hidden">
+          <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
             {lists.map((option, i) => {
               const isSelected = option.id === effectiveSelected;
               return (
@@ -166,21 +166,21 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
                     setMenuOpen(false);
                   }}
                   className={`flex-row items-center px-4 py-3 ${
-                    i < lists.length - 1 ? "border-b border-gray-100 dark:border-[#6A994E]" : ""
+                    i < lists.length - 1 ? "border-b border-gray-100 dark:border-[#2A4A2C]" : ""
                   }`}
                 >
                   <View
                     className={`w-6 h-6 rounded-full border-2 mr-3 items-center justify-center ${
                       isSelected
-                        ? "bg-[#386641] border-[#386641] dark:bg-[#A7C957] dark:border-[#A7C957]"
+                        ? "bg-[#386641] border-[#386641] dark:bg-[#A8BFA5] dark:border-[#A8BFA5]"
                         : "border-[#A7C957]"
                     }`}
                   >
                     {isSelected ? (
-                      <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#1B2A1D" />
+                      <PopIcon name="check" popKey={isSelected} size={12} color="#FFFFFF" darkColor="#0F1E12" />
                     ) : null}
                   </View>
-                  <Text className="text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{option.name}</Text>
+                  <Text className="text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{option.name}</Text>
                 </Pressable>
               );
             })}
@@ -189,7 +189,7 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
       </View>
 
       <View
-        className={`flex-row items-center bg-white dark:bg-[#386641] rounded-2xl px-4 h-12 border ${inputBorder(focused)}`}
+        className={`flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 h-12 border ${inputBorder(focused)}`}
       >
         <TextInput
           value={text}
@@ -198,12 +198,12 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholder={t(lang, "quickAddPlaceholder")}
-          placeholderTextColor={colorScheme === "dark" ? "#A7C957" : "#6A994E"}
-          className="flex-1 text-base py-2 text-[#1B2A1D] dark:text-[#F2E8CF]"
+          placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
+          className="flex-1 text-base py-2 text-[#1B2A1D] dark:text-[#F2EDE3]"
         />
       </View>
       {similar ? (
-        <Text className="text-amber-600 text-sm mt-1 px-1">
+        <Text className="text-amber-600 dark:text-amber-400 text-sm mt-1 px-1">
           {t(lang, "dupWarning").replace("{name}", similar)}
         </Text>
       ) : null}
@@ -213,13 +213,13 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
           <View className="flex-1 relative">
             <Pressable
               onPress={() => setDayMenuOpen((o) => !o)}
-              className="flex-row items-center bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl px-4 h-12"
+              className="flex-row items-center bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl px-4 h-12"
             >
-              <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2E8CF]">{dayShort(day, lang)}</Text>
-              <AnimatedChevron open={dayMenuOpen} size={16} color="#386641" darkColor="#A7C957" />
+              <Text className="flex-1 text-base text-[#1B2A1D] dark:text-[#F2EDE3]">{dayShort(day, lang)}</Text>
+              <AnimatedChevron open={dayMenuOpen} size={16} color="#386641" darkColor="#A8BFA5" />
             </Pressable>
             {dayMenuOpen ? (
-              <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-white dark:bg-[#386641] border border-[#A7C957] dark:border-[#6A994E] rounded-2xl mt-2 overflow-hidden">
+              <View className="absolute top-full left-0 right-0 z-50 shadow-lg bg-[#FAF7EC] dark:bg-[#1C3320] border border-[#A7C957] dark:border-[#2A4A2C] rounded-2xl mt-2 overflow-hidden">
                 {DAYS.map((d, i) => (
                   <Pressable
                     key={d}
@@ -228,14 +228,14 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
                       setDayMenuOpen(false);
                     }}
                     className={`flex-row items-center px-4 py-3 ${
-                      i < DAYS.length - 1 ? "border-b border-gray-100 dark:border-[#6A994E]" : ""
+                      i < DAYS.length - 1 ? "border-b border-gray-100 dark:border-[#2A4A2C]" : ""
                     }`}
                   >
                     <Text
                       className={`text-base ${
                         d === day
-                          ? "text-[#386641] dark:text-[#A7C957] font-semibold"
-                          : "text-[#1B2A1D] dark:text-[#F2E8CF]"
+                          ? "text-[#386641] dark:text-[#A8BFA5] font-nunito-semibold"
+                          : "text-[#1B2A1D] dark:text-[#F2EDE3]"
                       }`}
                     >
                       {dayShort(d, lang)}
@@ -251,9 +251,9 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
             onFocus={() => setTimeFocused(true)}
             onBlur={() => setTimeFocused(false)}
             placeholder="10:00"
-            placeholderTextColor={colorScheme === "dark" ? "#A7C957" : "#6A994E"}
+            placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
             keyboardType="numbers-and-punctuation"
-            className={`flex-1 bg-white dark:bg-[#386641] rounded-2xl px-4 h-12 text-base border text-[#1B2A1D] dark:text-[#F2E8CF] ${inputBorder(timeFocused)}`}
+            className={`flex-1 bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 h-12 text-base border text-[#1B2A1D] dark:text-[#F2EDE3] ${inputBorder(timeFocused)}`}
           />
         </View>
       ) : null}
@@ -262,25 +262,25 @@ export default function QuickAddTask({ onAdd, existingTitles, lists, startDay, d
 
       {isReminder ? (
         <View className="mt-2">
-          <Text className="text-sm text-gray-500 dark:text-[#A7C957] mb-1 px-1">{t(lang, "remindTime")}</Text>
+          <Text className="text-sm text-gray-500 dark:text-[#A8BFA5] mb-1 px-1">{t(lang, "remindTime")}</Text>
           <TextInput
             value={remindTime}
             onChangeText={setRemindTime}
             onFocus={() => setRemindFocused(true)}
             onBlur={() => setRemindFocused(false)}
             placeholder="10:00"
-            placeholderTextColor={colorScheme === "dark" ? "#A7C957" : "#6A994E"}
+            placeholderTextColor={colorScheme === "dark" ? "#A8BFA5" : "#6A994E"}
             keyboardType="numbers-and-punctuation"
-            className={`bg-white dark:bg-[#386641] rounded-2xl px-4 h-12 text-base border text-[#1B2A1D] dark:text-[#F2E8CF] ${inputBorder(remindFocused)}`}
+            className={`bg-[#FAF7EC] dark:bg-[#1C3320] rounded-2xl px-4 h-12 text-base border text-[#1B2A1D] dark:text-[#F2EDE3] ${inputBorder(remindFocused)}`}
           />
         </View>
       ) : null}
 
       <Pressable
         onPress={submit}
-        className="bg-[#386641] dark:bg-[#A7C957] rounded-2xl h-12 items-center justify-center mt-2"
+        className="bg-[#386641] dark:bg-[#A8BFA5] rounded-2xl h-12 items-center justify-center mt-2"
       >
-        <Text className="text-white dark:text-[#1B2A1D] font-semibold text-base">{t(lang, "add")}</Text>
+        <Text className="text-white dark:text-[#0F1E12] font-nunito-semibold text-base">{t(lang, "add")}</Text>
       </Pressable>
     </View>
   );

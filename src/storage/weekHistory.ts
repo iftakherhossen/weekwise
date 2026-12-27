@@ -1,7 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getLanguage, t } from "../i18n/strings";
 import type { StartDay } from "./settings";
 import type { Task } from "../types";
 import { archiveWeek } from "./weekArchive";
+import { recordCongratulations } from "./congratulations";
+import { addNotification } from "./notifications";
+import { DEFAULT_RULES, loadRules } from "./rules";
 import { TASKS_KEY } from "./tasks";
 
 export interface WeekResult {
@@ -29,6 +33,18 @@ export async function saveWeekHistory(history: WeekResult[]): Promise<void> {
   } catch {
     // Ignore — the history just won't persist.
   }
+}
+
+// Add one week's result to the history — but only if that week is not
+// already recorded. Importing past weeks uses this so a week that is
+// already there is never duplicated or overwritten. Returns true when
+// the result was added, false when it was already there.
+export async function addWeekResult(result: WeekResult): Promise<boolean> {
+  const history = await loadWeekHistory();
+  if (history.some((r) => r.weekStart === result.weekStart)) return false;
+  const updated = [...history, result].sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+  await saveWeekHistory(updated);
+  return true;
 }
 
 // ISO date (yyyy-mm-dd) from LOCAL date parts — not toISOString(), which
@@ -109,7 +125,40 @@ async function doRollover(
     const perfect = total > 0 && done === total;
     const updated = [...history, { weekStart: stored, total, done, perfect }];
     await saveWeekHistory(updated);
-    await archiveWeek(stored, oldWeekTasks);
+    await archiveWeek(stored, oldWeekTasks, weekDayLeaders(oldWeekTasks));
+    // The first Rule Book rule ("complete the week with 0 tasks left")
+    // was met — the week ended with nothing left. Save a congratulations
+    // summary so the app can show it once when the new week opens, and
+    // keep it for the inbox later. If the rule was deleted or paused,
+    // there is nothing to congratulate.
+    if (perfect) {
+      try {
+        const rules = (await loadRules()) ?? DEFAULT_RULES;
+        const firstRule = rules.find((r) => r.id === "default-zero-left");
+        if (firstRule && !firstRule.paused) {
+          await recordCongratulations({
+            weekStart: stored,
+            done,
+            total,
+            perfect,
+            rewardText: firstRule.reward,
+          });
+          // The same congratulations goes into the notification inbox,
+          // with the week's numbers and the first rule's reward text.
+          const lang = getLanguage();
+          await addNotification({
+            title: t(lang, "congratsTitle"),
+            message: t(lang, "congratsNotifMessage")
+              .replace("{done}", String(done))
+              .replace("{total}", String(total))
+              .replace("{reward}", firstRule.reward),
+            type: "congratulations",
+          });
+        }
+      } catch {
+        // Ignore — the summary just won't be saved.
+      }
+    }
     // Incomplete tasks are copied (fresh ids, not done) into the new week
     // so the user can finish them; the archived week keeps its own copy.
     const carried = oldWeekTasks
@@ -161,4 +210,22 @@ export function perfectStreak(history: WeekResult[]): number {
     else break;
   }
   return streak;
+}
+
+// All days tied for the most / fewest done tasks in a week (Mon–Sun order).
+// Used for the per-week busiest/laziest counts in the weekly summary.
+// If nothing was done that week, both are empty.
+export function weekDayLeaders(tasks: Task[]): { busiest: string[]; laziest: string[] } {
+  const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const perDay = DAYS.map((day) => ({
+    day,
+    count: tasks.filter((t) => t.done && t.completedDay === day).length,
+  }));
+  const max = Math.max(...perDay.map((d) => d.count));
+  if (max === 0) return { busiest: [], laziest: [] };
+  const min = Math.min(...perDay.map((d) => d.count));
+  return {
+    busiest: perDay.filter((d) => d.count === max).map((d) => d.day),
+    laziest: perDay.filter((d) => d.count === min).map((d) => d.day),
+  };
 }

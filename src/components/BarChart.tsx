@@ -35,7 +35,7 @@ export default function BarChart({ tasks, selectedDay, onSelectDay, weekend, wee
   const max = Math.max(...counts, 1);
 
   return (
-    <View className="flex-row items-end justify-between bg-white dark:bg-[#386641] dark:border dark:border-[#6A994E] rounded-2xl px-4 pt-4 pb-3">
+    <View className="flex-row items-end justify-between bg-[#FAF7EC] dark:bg-[#1C3320] dark:border dark:border-[#2A4A2C] rounded-2xl px-4 pt-4 pb-3">
       {days.map((day, i) => {
         const count = counts[i];
         const height = (count / max) * 72;
@@ -45,20 +45,20 @@ export default function BarChart({ tasks, selectedDay, onSelectDay, weekend, wee
             onPress={() => onSelectDay(selectedDay === day ? null : day)}
             className="items-center flex-1"
           >
-            <Text className="text-xs text-gray-500 dark:text-[#A7C957] mb-1">{count}</Text>
+            <Text className="text-xs text-gray-500 dark:text-[#A8BFA5] mb-1">{count}</Text>
             <View
               style={{ height: Math.max(height, 6) }}
               className={`w-6 rounded-t-lg ${
                 selectedDay === day
-                  ? "bg-[#386641] dark:bg-[#A7C957]"
-                  : "bg-[#A7C957] dark:bg-[#6A994E]"
+                  ? "bg-[#386641] dark:bg-[#A8BFA5]"
+                  : "bg-[#A7C957] dark:bg-[#2A4A2C]"
               }`}
             />
             <Text
               className={`text-xs mt-1 ${
                 weekendSet.has(day)
-                  ? "text-[#386641] dark:text-[#F2E8CF] font-semibold"
-                  : "text-gray-500 dark:text-[#A7C957]"
+                  ? "text-[#386641] dark:text-[#F2EDE3] font-nunito-semibold"
+                  : "text-gray-500 dark:text-[#A8BFA5]"
               }`}
             >
               {dayShort(day, lang)}
